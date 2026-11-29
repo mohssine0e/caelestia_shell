@@ -594,9 +594,9 @@ CustomMouseArea {
                     readonly property bool isSelected: root.selectedDateKey === modelData.dayKey && !isToday
                     readonly property var events: modelData.events
                     readonly property int eventCount: events.length
-                    readonly property int maxSlots: Math.max(0, Math.floor((height - dayNumberText.implicitHeight - 8) / 20))
+                    readonly property int maxSlots: Math.max(0, Math.floor((height - dayNumberText.implicitHeight - 8) / 16))
                     readonly property bool hasOverflow: maxSlots > 0 && eventCount > maxSlots
-                    readonly property var visibleEvents: hasOverflow ? (maxSlots >= 2 ? events.slice(0, maxSlots - 1) : []) : events.slice(0, maxSlots)
+                    readonly property var visibleEvents: events.slice(0, maxSlots)
 
                     x: gridContainer.width * root.colTracks.offsets[col]
                     y: gridContainer.height * root.rowTracks.offsets[row]
@@ -627,7 +627,7 @@ CustomMouseArea {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 1
-                        radius: Tokens.rounding.extraSmall
+                        radius: 0
                         color: cellItem.isSelected ? Qt.alpha(Colours.palette.m3secondaryContainer, 0.45) : cellMouse.containsMouse && !cellItem.isToday ? Qt.alpha(Colours.palette.m3onSurface, 0.05) : "transparent"
                         border.width: cellItem.isSelected ? 1 : 0
                         border.color: Qt.alpha(Colours.palette.m3secondary, 0.7)
@@ -649,15 +649,16 @@ CustomMouseArea {
                         }
                     }
 
-                    // Compact top-centered day number
+                    // Compact top-left day number
                     StyledText {
                         id: dayNumberText
 
                         anchors.top: parent.top
-                        anchors.topMargin: 2
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.topMargin: 3
+                        anchors.left: parent.left
+                        anchors.leftMargin: 5
                         text: Tr.locale.toString(cellItem.modelData.day)
-                        font: cellItem.isToday ? Tokens.font.label.builders.medium.weight(Font.DemiBold).build() : Tokens.font.label.small
+                        font: cellItem.isToday ? Tokens.font.label.builders.small.weight(Font.DemiBold).build() : Tokens.font.label.small
                         color: {
                             if (cellItem.isToday)
                                 return Colours.palette.m3primary;
@@ -690,15 +691,15 @@ CustomMouseArea {
                         color: Qt.alpha(Colours.palette.m3onSurface, 0.65)
                     }
 
-                    // Event pills stack below the centered day number
+                    // Direct event titles below the compact corner day number
                     Column {
                         anchors.top: dayNumberText.bottom
-                        anchors.topMargin: 3
+                        anchors.topMargin: 2
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.leftMargin: 4
                         anchors.rightMargin: 4
-                        spacing: 3
+                        spacing: 2
 
                         Repeater {
                             model: cellItem.visibleEvents
@@ -707,49 +708,46 @@ CustomMouseArea {
                                 id: eventPill
 
                                 required property var modelData
-                                readonly property bool isAllDay: root.isAllDayEvent(modelData)
 
                                 width: parent.width
-                                height: 17
+                                height: 14
                                 radius: Tokens.rounding.extraSmall
-                                color: isAllDay ? Qt.alpha(Colours.palette.m3onSurface, 0.08) : Qt.alpha(Colours.palette.term4, 0.24)
-                                border.width: 1
-                                border.color: isAllDay ? Qt.alpha(Colours.palette.m3outlineVariant, 0.35) : Qt.alpha(Colours.palette.term4, 0.42)
+                                color: root.isAllDayEvent(modelData)
+                                    ? Qt.alpha(Colours.palette.m3onSurface, 0.06)
+                                    : Qt.alpha(Colours.palette.term4, 0.20)
 
                                 StyledText {
                                     anchors.fill: parent
                                     anchors.leftMargin: 4
                                     anchors.rightMargin: 4
                                     text: eventPill.modelData.title || Tr.tr("Untitled Event")
-                                    font: Tokens.font.label.small
+                                    font: Tokens.font.label.builders.small.scale(0.82).build()
                                     color: Colours.palette.m3onSurface
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight
                                 }
                             }
                         }
+                    }
 
-                        // Overflow indicator pill when remaining events exceed cell height
-                        Rectangle {
-                            visible: cellItem.hasOverflow
-                            width: parent.width
-                            height: 16
-                            radius: Tokens.rounding.extraSmall
-                            color: Qt.alpha(Colours.palette.m3onSurface, 0.06)
-                            border.width: 1
-                            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.3)
+                    Rectangle {
+                        visible: cellItem.hasOverflow
+                        anchors.top: parent.top
+                        anchors.topMargin: 2
+                        anchors.right: parent.right
+                        anchors.rightMargin: 3
+                        width: overflowText.implicitWidth + 7
+                        height: 15
+                        radius: height / 2
+                        color: Qt.alpha(Colours.palette.m3onSurface, 0.08)
 
-                            StyledText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.leftMargin: 4
-                                anchors.rightMargin: 4
-                                text: Tr.tr("+%1 more").arg(cellItem.eventCount - cellItem.visibleEvents.length)
-                                font: Tokens.font.label.small
-                                color: Colours.palette.m3onSurfaceVariant
-                                elide: Text.ElideRight
-                            }
+                        StyledText {
+                            id: overflowText
+
+                            anchors.centerIn: parent
+                            text: "+%1".arg(cellItem.eventCount - cellItem.visibleEvents.length)
+                            font: Tokens.font.label.small
+                            color: Colours.palette.m3onSurfaceVariant
                         }
                     }
                 }
