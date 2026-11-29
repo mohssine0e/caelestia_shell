@@ -70,12 +70,14 @@ StyledListView {
     highlightFollowsCurrentItem: false
     highlight: StyledRect {
         radius: Tokens.rounding.large
-        color: Colours.palette.m3onSurface
-        opacity: 0.08
+        color: Qt.alpha(Colours.palette.m3onSurface, 0.08)
+        border.width: 1
+        border.color: Colours.palette.m3primary
 
-        y: root.currentItem?.y ?? 0
-        implicitWidth: root.width
-        implicitHeight: root.currentItem?.implicitHeight ?? 0
+        x: 3
+        y: (root.currentItem?.y ?? 0) + 2
+        implicitWidth: Math.max(0, root.width - 6)
+        implicitHeight: Math.max(0, (root.currentItem?.implicitHeight ?? 0) - 4)
 
         Behavior on y {
             Anim {}

@@ -21,6 +21,19 @@ Item {
 
     readonly property bool showWallpapers: search.text.startsWith(`${GlobalConfig.launcher.actionPrefix}wallpaper `)
     readonly property var currentList: showWallpapers ? wallpaperList.item : appList.item // Can be either ListView or PathView, so can't type properly
+    readonly property string emptyHint: {
+        if (showWallpapers)
+            return Wallpapers.list.length === 0
+                ? Tr.tr("Try putting some wallpapers in %1").arg(Paths.shortenHome(Paths.wallsdir))
+                : Tr.tr("Try a different wallpaper name");
+
+        switch (currentList?.state) {
+        case "actions": return Tr.tr("Try a different command name");
+        case "scheme":
+        case "variant": return Tr.tr("Try a different theme name");
+        default: return Tr.tr("Try a shorter app name");
+        }
+    }
     property string animState: showWallpapers ? "wallpapers" : "apps"
 
     anchors.horizontalCenter: parent.horizontalCenter
@@ -140,7 +153,7 @@ Item {
             }
 
             StyledText {
-                text: root.state === "wallpapers" && Wallpapers.list.length === 0 ? Tr.tr("Try putting some wallpapers in %1").arg(Paths.shortenHome(Paths.wallsdir)) : Tr.tr("Try searching for something else")
+                text: root.emptyHint
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.medium
             }

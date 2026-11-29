@@ -70,6 +70,8 @@ Item {
             StyledText {
                 text: root.modelData?.flavour ?? ""
                 font: Tokens.font.body.medium
+                width: parent.width
+                elide: Text.ElideRight
             }
 
             StyledText {

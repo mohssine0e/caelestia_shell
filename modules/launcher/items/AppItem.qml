@@ -43,29 +43,44 @@ Item {
         }
 
         Item {
+            id: textColumn
+
+            readonly property string subtitle: {
+                const appName = String(root.modelData?.name ?? "").trim().toLowerCase();
+                const commentText = String(root.modelData?.comment ?? "").trim();
+                const genericName = String(root.modelData?.genericName ?? "").trim();
+                if (commentText && commentText.toLowerCase() !== appName)
+                    return commentText;
+                return genericName.toLowerCase() !== appName ? genericName : "";
+            }
+
             anchors.left: icon.right
             anchors.leftMargin: Tokens.spacing.medium
+            anchors.right: favouriteIcon.left
+            anchors.rightMargin: Tokens.spacing.medium
             anchors.verticalCenter: icon.verticalCenter
 
-            implicitWidth: parent.width - icon.width - favouriteIcon.width
-            implicitHeight: name.implicitHeight + comment.implicitHeight
+            implicitHeight: name.implicitHeight + (comment.visible ? comment.implicitHeight : 0)
 
             StyledText {
                 id: name
 
                 text: root.modelData?.name ?? ""
                 font: Tokens.font.body.medium
+                width: parent.width
+                elide: Text.ElideRight
             }
 
             StyledText {
                 id: comment
 
-                text: (root.modelData?.comment || root.modelData?.genericName || root.modelData?.name) ?? ""
+                text: textColumn.subtitle
+                visible: text.length > 0
                 font: Tokens.font.body.small
                 color: Colours.palette.m3outline
 
                 elide: Text.ElideRight
-                width: root.width - icon.width - favouriteIcon.width - Tokens.rounding.extraLargeIncreased
+                width: parent.width
 
                 anchors.top: name.bottom
             }
