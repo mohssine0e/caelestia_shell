@@ -107,23 +107,7 @@ Singleton {
         return `${mm < 10 ? "0" + mm : mm}:${ss}`;
     }
 
-    readonly property string formattedTime: {
-        if (mode === "stopwatch") {
-            const ms = Math.max(0, elapsedMillis);
-            const hours = Math.floor(ms / 3600000);
-            const mins  = Math.floor((ms % 3600000) / 60000);
-            const secs  = Math.floor((ms % 60000) / 1000);
-            const cs    = Math.floor((ms % 1000) / 10);
-
-            const mm = (hours > 0 && mins < 10) ? "0" + mins : String(mins);
-            const ss = secs < 10 ? "0" + secs : String(secs);
-            const csStr = cs < 10 ? "0" + cs : String(cs);
-
-            if (hours > 0) return `${hours}:${mm}:${ss}.${csStr}`;
-            return `${mm < 10 ? "0" + mm : mm}:${ss}.${csStr}`;
-        }
-        return formattedSeconds;
-    }
+    readonly property string formattedTime: formattedSeconds
 
     // ── Internal 1s Ticker (Work/Break) ──────────────────────────
     Timer {

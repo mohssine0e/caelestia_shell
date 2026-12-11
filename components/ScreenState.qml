@@ -21,7 +21,6 @@ PersistentProperties {
     // Timer mini (pill HUD) state — persisted
     property real timerX: 0
     property real timerY: 0
-    property bool timerExpanded: false
 
     // Dashboard state
     property int dashboardTab

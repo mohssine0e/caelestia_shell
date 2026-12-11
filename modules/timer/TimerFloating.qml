@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Hyprland
 import Caelestia.Config
 import qs.components
-import qs.components.containers
 import qs.services
 
 Scope {
@@ -35,9 +34,7 @@ Scope {
                         win.st.timer = false
                 }
 
-                title: FocusTimer.linkedTaskTitle.length > 0
-                    ? `Timer — ${FocusTimer.linkedTaskTitle} [${FocusTimer.taskPhaseString}] (${FocusTimer.formattedSeconds})`
-                    : `Timer (${FocusTimer.formattedSeconds})`
+                title: `Timer (${FocusTimer.formattedSeconds})`
 
                 color: "transparent"
                 surfaceFormat.opaque: false
@@ -53,22 +50,12 @@ Scope {
                 contentItem.Config.screen: loader.modelData.name
                 contentItem.Tokens.screen: loader.modelData.name
 
-                FloatingMini {
-                    id: behaviour
-                    expanded: false
-                    onExpandedChanged: {
-                        if (win.st && win.st.timerExpanded !== expanded)
-                            win.st.timerExpanded = expanded
-                    }
+                TimerMini {
+                    id: miniCard
+                    windowRef: win
                     onDismissRequested: {
                         if (win.st) win.st.timer = false
                     }
-                }
-
-                TimerMini {
-                    id: miniCard
-                    mini: behaviour
-                    windowRef: win
                 }
             }
         }
