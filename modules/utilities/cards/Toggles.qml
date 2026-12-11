@@ -21,8 +21,8 @@ StyledRect {
 
     readonly property var quickToggles: {
         const seenIds = new Set();
-
-        return Config.utilities.quickToggles.values.filter(item => {
+        const configured = Config.utilities.quickToggles.values;
+        const toggles = configured.filter(item => {
             if (!item.enabled || seenIds.has(item.id))
                 return false;
 
@@ -34,6 +34,14 @@ StyledRect {
             seenIds.add(item.id);
             return true;
         });
+
+        // Keep the radio shortcut available without changing the C++ config schema.
+        if (!configured.some(item => item.id === "airplane")) {
+            const bluetoothIndex = toggles.findIndex(item => item.id === "bluetooth");
+            toggles.splice(bluetoothIndex < 0 ? 0 : bluetoothIndex + 1, 0,
+                { id: "airplane", enabled: true });
+        }
+        return toggles;
     }
     readonly property int splitIndex: Math.ceil(quickToggles.length / 2)
     readonly property bool needExtraRow: quickToggles.length > 6
@@ -96,6 +104,21 @@ StyledRect {
                             const adapter = Bluetooth.defaultAdapter;
                             if (adapter)
                                 adapter.enabled = !adapter.enabled;
+                        }
+                    }
+                }
+                DelegateChoice {
+                    roleValue: "airplane"
+                    delegate: Toggle {
+                        icon: "airplanemode_active"
+                        Accessible.name: Tr.tr("Airplane mode")
+                        checked: !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
+                        onClicked: {
+                            const radiosEnabled = checked;
+                            Nmcli.enableWifi(radiosEnabled);
+                            const adapter = Bluetooth.defaultAdapter;
+                            if (adapter)
+                                adapter.enabled = radiosEnabled;
                         }
                     }
                 }
