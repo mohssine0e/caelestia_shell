@@ -1,0 +1,12 @@
+{
+  "id": "kubernetes",
+  "title": "Kubernetes",
+  "lessons": [
+    "01-overview.md",
+    "01-pods.md",
+    "03-deployments.md",
+    "04-services.md",
+    "05-images.md",
+    "06-inspect-debug.md"
+  ]
+}

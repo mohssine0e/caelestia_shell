@@ -1,0 +1,8 @@
+{
+  "id": "github-actions",
+  "title": "GitHub Actions",
+  "lessons": [
+    "01-workflows.md",
+    "02-runners.md"
+  ]
+}
