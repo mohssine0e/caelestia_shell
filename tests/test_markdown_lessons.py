@@ -1,6 +1,7 @@
 """File-backed course operations; provider calls are replaced with fixed responses."""
 
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -18,8 +19,9 @@ class MarkdownLessonsTest(unittest.TestCase):
         root = Path(self.temp.name)
         self.root_patch = patch.object(lessons, 'ROOT', root / 'notes')
         self.state_patch = patch.object(lessons, 'STATE', root / 'state.json')
+        self.local_patch = patch.object(lessons, 'LOCAL_ROOT', root / 'local')
         self.secrets_patch = patch.object(lessons.notes_backend, '_detect_sensitive_content', return_value='')
-        for active in (self.root_patch, self.state_patch, self.secrets_patch):
+        for active in (self.root_patch, self.state_patch, self.local_patch, self.secrets_patch):
             active.start()
             self.addCleanup(active.stop)
 
@@ -81,6 +83,25 @@ class MarkdownLessonsTest(unittest.TestCase):
             lessons.generate_course({'topic': 'Sample'})
         with self.assertRaises(ValueError):
             lessons.save({'id': result['lesson_id'], 'revision': 'stale', 'content': 'x'})
+
+    def test_capture_archive_stays_local_and_read_only(self):
+        database = Path(self.temp.name) / 'captures.sqlite'
+        db = sqlite3.connect(database)
+        db.execute('CREATE TABLE notes (id TEXT, title TEXT, raw_content TEXT, deleted_at TEXT, '
+                   'keep_decision TEXT, category TEXT, created_at TEXT)')
+        db.execute('INSERT INTO notes VALUES (?,?,?,?,?,?,?)',
+                   ('note-1', 'My note', 'A private capture', None, 'keep', 'personal', '2026-01-01'))
+        db.commit()
+        db.close()
+        with patch.object(lessons.notes_backend, 'database_path', return_value=database):
+            listed = lessons.list_response()['lessons']
+        self.assertEqual('captured-inbox', listed[0]['id'])
+        self.assertTrue(listed[0]['read_only'])
+        archive = Path(listed[0]['path'])
+        self.assertIn('A private capture', archive.read_text())
+        self.assertEqual(0o600, archive.stat().st_mode & 0o777)
+        with self.assertRaises(ValueError):
+            lessons.review({'id': 'captured-inbox', 'question': 'Explain this'})
 
 
 if __name__ == '__main__':

@@ -17,6 +17,7 @@ Rectangle {
 
     property string lessonId: ""
     property string filePath: ""
+    property bool readOnly: false
     signal lessonsChanged()
     property string rawMarkdown: ""
     property string revision: ""
@@ -234,7 +235,7 @@ Rectangle {
             TextButton {
                 text: root.quickMode ? qsTr("Full lesson") : qsTr("Quick recall")
                 type: ButtonBase.Text
-                visible: !root.editMode
+                visible: !root.editMode && !root.readOnly
                 onClicked: {
                     root.quickMode = !root.quickMode
                     previewList.contentY = 0
@@ -243,11 +244,13 @@ Rectangle {
             TextButton {
                 text: qsTr("Ask AI")
                 type: ButtonBase.Text
+                visible: !root.readOnly
                 onClicked: root.aiOpen = !root.aiOpen
             }
             TextButton {
                 text: root.busy ? qsTr("Thinking…") : qsTr("Fill gaps")
                 type: ButtonBase.Text
+                visible: !root.readOnly
                 enabled: !root.busy && !root.editMode && !!root.revision
                 onClicked: {
                     root.aiOpen = true
@@ -257,6 +260,7 @@ Rectangle {
             TextButton {
                 text: root.editMode ? qsTr("Save") : qsTr("Edit")
                 type: ButtonBase.Tonal
+                visible: !root.readOnly
                 enabled: !root.busy && !!root.revision
                 onClicked: {
                     if (root.editMode) root.run("save", { content: editorArea.text, revision: root.revision })

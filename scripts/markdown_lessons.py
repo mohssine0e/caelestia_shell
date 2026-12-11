@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import uuid
@@ -18,6 +19,8 @@ from typing import Any
 import notes_backend
 
 ROOT = Path(os.environ.get('CAELESTIA_LESSONS_DIR', Path(__file__).resolve().parents[1] / 'docs' / 'notes')).resolve()
+LOCAL_ROOT = Path(os.environ.get('CAELESTIA_LOCAL_LESSONS_DIR',
+    Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'markdown')).resolve()
 STATE = Path(os.environ.get('CAELESTIA_LESSONS_STATE',
     Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'lesson_state.json')).expanduser()
 META = re.compile(r'\A---\n(.*?)\n---\n', re.S)
@@ -46,7 +49,8 @@ def atomic_write(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(temporary, 0o600 if path == STATE else (path.stat().st_mode & 0o777 if path.exists() else 0o644))
+        private = path == STATE or LOCAL_ROOT == path or LOCAL_ROOT in path.parents
+        os.chmod(temporary, 0o600 if private else (path.stat().st_mode & 0o777 if path.exists() else 0o644))
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
@@ -67,24 +71,62 @@ def metadata(text: str) -> dict[str, str] | None:
 
 def lessons() -> list[dict[str, Any]]:
     entries = []
-    for path in ROOT.rglob('*.md'):
-        if path.is_symlink() or not path.is_file() or ROOT not in path.resolve().parents:
+    for folder in (ROOT, LOCAL_ROOT):
+        if not folder.exists():
             continue
-        text = path.read_text(encoding='utf-8')
-        meta = metadata(text)
-        if not meta:
-            continue
-        title_match = re.search(r'^# (.+)$', text, re.M)
-        entries.append({
-            'id': meta['id'], 'topic': meta['topic'], 'subconcept': meta['subconcept'],
-            'title': title_match.group(1).strip() if title_match else meta['subconcept'],
-            'order': int(meta.get('order', '1000')) if meta.get('order', '1000').isdigit() else 1000,
-            'path': str(path),
-        })
+        for path in folder.rglob('*.md'):
+            if path.is_symlink() or not path.is_file() or folder not in path.resolve().parents:
+                continue
+            text = path.read_text(encoding='utf-8')
+            meta = metadata(text)
+            if not meta:
+                continue
+            title_match = re.search(r'^# (.+)$', text, re.M)
+            entries.append({
+                'id': meta['id'], 'topic': meta['topic'], 'subconcept': meta['subconcept'],
+                'title': title_match.group(1).strip() if title_match else meta['subconcept'],
+                'order': int(meta.get('order', '1000')) if meta.get('order', '1000').isdigit() else 1000,
+                'path': str(path), 'read_only': folder == LOCAL_ROOT,
+            })
     ids = [entry['id'] for entry in entries]
     if len(ids) != len(set(ids)):
         raise ValueError('Lesson IDs must be unique.')
-    return sorted(entries, key=lambda e: (e['topic'].casefold(), e['order'], e['title']))
+    return sorted(entries, key=lambda e: (e['topic'] == 'Captures', e['topic'].casefold(), e['order'], e['title']))
+
+
+def sync_captures() -> None:
+    database = notes_backend.database_path()
+    if not database.exists():
+        return
+    db = sqlite3.connect(f'file:{database}?mode=ro', uri=True, timeout=5)
+    db.row_factory = sqlite3.Row
+    try:
+        rows = db.execute("SELECT id, title, raw_content FROM notes WHERE deleted_at IS NULL "
+                          "AND keep_decision != 'skip' AND category != 'noise' "
+                          "AND TRIM(raw_content) != '' ORDER BY created_at DESC LIMIT 300").fetchall()
+    finally:
+        db.close()
+    if not rows:
+        return
+    folder = LOCAL_ROOT / 'captures'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    body = ['---', 'id: captured-inbox', 'topic: Captures', 'subconcept: Inbox',
+            'order: 10', '---', '# Captured notes', '',
+            'These are the original Super+/ captures. Edit the source from the capture workflow.', '']
+    for row in rows:
+        title = re.sub(r'\s+', ' ', str(row['title'] or '')).strip()[:100] or 'Untitled capture'
+        body += [f'## {title}', '', f'<!-- capture:{row["id"]} -->', '']
+        body += ['> ' + line for line in str(row['raw_content']).splitlines()]
+        body.append('')
+    content = '\n'.join(body).rstrip() + '\n'
+    target = folder / '01-inbox.md'
+    if not target.exists() or target.read_text(encoding='utf-8') != content:
+        atomic_write(target, content)
+    manifest = folder / 'course.json'
+    if not manifest.exists():
+        atomic_write(manifest, json.dumps({'id': 'captures', 'title': 'Captures',
+                                           'lessons': ['01-inbox.md']}, indent=2) + '\n')
 
 
 def lesson(lesson_id: str) -> tuple[dict[str, Any], Path, str]:
@@ -118,8 +160,15 @@ def response(lesson_id: str) -> dict[str, Any]:
             'can_undo': lesson_id in state['undo']}
 
 
+def list_response() -> dict[str, Any]:
+    sync_captures()
+    return {'success': True, 'lessons': lessons()}
+
+
 def save(payload: dict[str, Any]) -> dict[str, Any]:
     entry, path, current = lesson(str(payload.get('id', '')))
+    if entry['read_only']:
+        raise ValueError('Captured notes are managed by the capture workflow.')
     if payload.get('revision') != digest(current):
         raise ValueError('The lesson changed since you opened it. Reload before saving.')
     content = str(payload.get('content', ''))
@@ -238,6 +287,8 @@ def apply_change(text: str, proposal: dict[str, Any]) -> str:
 def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
     lesson_id = str(payload.get('id', ''))
     entry, _, text = lesson(lesson_id)
+    if entry['read_only']:
+        raise ValueError('The capture archive is private and is not sent to AI.')
     question = ('Find important gaps in this lesson and its course structure.' if fill
                 else str(payload.get('question', '')).strip())
     if not question or len(question) > 4000:
@@ -323,6 +374,8 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
 def accept(payload: dict[str, Any], all_items: bool = False) -> dict[str, Any]:
     lesson_id = str(payload.get('id', ''))
     entry, path, current = lesson(lesson_id)
+    if entry['read_only']:
+        raise ValueError('Captured notes are managed by the capture workflow.')
     state = read_state()
     selected = [s for s in state['suggestions'] if s['lesson_id'] == lesson_id and s['state'] == 'suggested'
                 and (s['request_id'] == payload.get('request_id') if all_items else s['id'] == payload.get('suggestion_id'))]
@@ -419,7 +472,7 @@ def main() -> int:
         action = sys.argv[1]
         payload = json.loads(sys.stdin.read() or '{}')
         result = {
-            'list': lambda: {'success': True, 'lessons': lessons()},
+            'list': list_response,
             'read': lambda: response(str(payload.get('id', ''))),
             'save': lambda: save(payload),
             'generate': lambda: generate_course(payload),

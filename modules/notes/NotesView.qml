@@ -189,6 +189,11 @@ Item {
                     onTextEdited: root.query = text
                 }
                 IconButton {
+                    icon: "refresh"
+                    type: ButtonBase.Text
+                    onClicked: root.run("list")
+                }
+                IconButton {
                     icon: "close"
                     type: ButtonBase.Text
                     onClicked: root.closeRequested()
@@ -257,6 +262,7 @@ Item {
             visible: !!root.selectedLesson
             lessonId: root.selectedLessonId
             filePath: root.selectedLesson?.path || ""
+            readOnly: root.selectedLesson?.read_only || false
             onLessonsChanged: root.run("list")
         }
         StyledText {
