@@ -79,8 +79,8 @@ Singleton {
         // Wake display if blanked/DPMS off
         Hypr.dispatch(Hypr.usingLua ? "hl.dsp.dpms({ action = 'enable' })" : "dpms on");
 
-        const sound = "/usr/share/sounds/gnome/default/alarms/glass-bell.oga";
-        Quickshell.execDetached(["pw-play", sound]);
+        const sound = "/usr/share/sounds/gnome/default/alarms/bouncing.oga";
+        Quickshell.execDetached(["pw-play", "--volume", "0.5", sound]);
     }
 
     // ── Computed Progress ────────────────────────────────────────
