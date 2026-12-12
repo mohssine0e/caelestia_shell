@@ -16,7 +16,6 @@ Item {
     required property string activePage
     required property string habitIcon
     required property string habitType
-    property string commandSearchQuery: ""
 
     signal pageChanged(string page)
     signal captureAccepted(string text)
@@ -69,11 +68,7 @@ Item {
     implicitHeight: headerColumn.implicitHeight
 
     function focusCapture() {
-        if (root.activePage === "commands") {
-            commandSearchField.forceActiveFocus()
-        } else {
-            captureField.forceActiveFocus()
-        }
+        captureField.forceActiveFocus()
     }
 
     readonly property bool showHabitControls: root.activePage === "daily" && (captureField.activeFocus || captureField.text.length > 0)
@@ -91,7 +86,6 @@ Item {
             // ── Capture Field ──────────────────────────────────
             StyledTextField {
                 id: captureField
-                visible: root.activePage !== "commands"
                 Layout.preferredWidth: 500
                 Layout.alignment: Qt.AlignVCenter
                 implicitHeight: pageSwitch.implicitHeight + 4
@@ -113,41 +107,6 @@ Item {
                     clear()
                     focus = false
                     root.escapePressed()
-                }
-            }
-
-            // ── Commands Search Field ──────────────────────────
-            StyledTextField {
-                id: commandSearchField
-                visible: root.activePage === "commands"
-                Layout.preferredWidth: 540
-                Layout.alignment: Qt.AlignVCenter
-                implicitHeight: pageSwitch.implicitHeight + 4
-                leadingIcon: "search"
-                trailingIcon: root.commandSearchQuery.length > 0 ? "close" : ""
-                borderWidth: 1
-                placeholderText: qsTr("Search runbooks, commands, or flags (/)...")
-                text: root.commandSearchQuery
-                onTextChanged: {
-                    root.commandSearchQuery = text
-                }
-                Keys.onEscapePressed: {
-                    clear()
-                    focus = false
-                    root.escapePressed()
-                }
-
-                MouseArea {
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: 36
-                    visible: root.commandSearchQuery.length > 0
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        commandSearchField.clear()
-                        root.commandSearchQuery = ""
-                    }
                 }
             }
 
@@ -179,9 +138,8 @@ Item {
                 id: pageSwitch
                 Layout.alignment: Qt.AlignVCenter
                 model: [
-                    { icon: "checklist", text: "Tasks", value: "tasks", action: () => root.pageChanged("tasks") },
-                    { icon: "wb_sunny", text: "Daily", value: "daily", action: () => root.pageChanged("daily") },
-                    { icon: "terminal", text: "Commands", value: "commands", action: () => root.pageChanged("commands") }
+                    { icon: "checklist", text: "Tasks", value: "tasks" },
+                    { icon: "wb_sunny", text: "Daily", value: "daily" }
                 ]
                 currentValue: root.activePage
                 onActivated: val => root.pageChanged(val)

@@ -27,9 +27,6 @@ FocusScope {
             if (root.activePage === "tasks") {
                 root.activePage = "daily"
                 dailyHabitsList.forceActiveFocus()
-            } else if (root.activePage === "daily") {
-                root.activePage = "commands"
-                commandsList.forceActiveFocus()
             } else {
                 root.activePage = "tasks"
                 taskList.forceActiveFocus()
@@ -68,8 +65,6 @@ FocusScope {
                 taskList.forceActiveFocus()
             else if (root.activePage === "daily")
                 dailyHabitsList.forceActiveFocus()
-            else if (root.activePage === "commands")
-                commandsList.forceActiveFocus()
         }
     }
 
@@ -79,15 +74,12 @@ FocusScope {
                 taskList.forceActiveFocus()
             else if (root.activePage === "daily")
                 dailyHabitsList.forceActiveFocus()
-            else if (root.activePage === "commands")
-                commandsList.forceActiveFocus()
         })
     }
 
-    property string activePage: "commands"
+    property string activePage: "tasks"
     property string statusFilter: "all"
     property string searchQuery: ""
-    property string commandSearchQuery: ""
     property string categoryFilter: "all"
     property string habitType: "build"
     property string habitIcon: "task_alt"
@@ -135,12 +127,10 @@ FocusScope {
             activePage: root.activePage
             habitIcon: root.habitIcon
             habitType: root.habitType
-            commandSearchQuery: root.commandSearchQuery
 
             onHabitTypeSelected: type => root.habitType = type
             onHabitIconSelected: icon => root.habitIcon = icon
             onPageChanged: page => root.activePage = page
-            onCommandSearchQueryChanged: root.commandSearchQuery = tasksHeader.commandSearchQuery
 
             onEscapePressed: {
                 (root.activePage === "tasks" ? taskList : dailyHabitsList).forceActiveFocus()
@@ -156,7 +146,6 @@ FocusScope {
 
         // ── Separator ────────────────────────────────────────────
         StyledRect {
-            visible: root.activePage !== "commands"
             Layout.fillWidth: true
             implicitHeight: 1
             color: Colours.palette.m3outlineVariant
@@ -165,7 +154,6 @@ FocusScope {
 
         // ── Status filter + search ───────────────────────────────
         RowLayout {
-            visible: root.activePage !== "commands"
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
 
@@ -273,7 +261,6 @@ FocusScope {
 
         // ── Separator ────────────────────────────────────────────
         StyledRect {
-            visible: root.activePage !== "commands"
             Layout.fillWidth: true
             implicitHeight: 1
             color: Colours.palette.m3outlineVariant
@@ -312,17 +299,6 @@ FocusScope {
             categoryFilter: root.categoryFilter
         }
 
-        // ── Commands Vault ───────────────────────────────────────
-        CommandsList {
-            id: commandsList
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.activePage === "commands"
-            focus: root.activePage === "commands"
-            searchQuery: root.commandSearchQuery
-            onFlagSearchRequested: query => root.commandSearchQuery = query
-            onEscapePressed: root.closeRequested()
-        }
         }
 
 }
