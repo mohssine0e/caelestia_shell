@@ -45,7 +45,7 @@ StyledRect {
 
     implicitHeight: root.isExpanded
         ? Math.max(110, mainCol.implicitHeight + Tokens.padding.small * 2)
-        : 40
+        : headerRow.implicitHeight + Tokens.padding.small * 2
 
     Behavior on implicitHeight {
         Anim { type: Anim.FastSpatial }
@@ -260,324 +260,110 @@ StyledRect {
         }
         spacing: 6
 
-        // ── Single Persistent Header ─────────────────────────────
+        // ── Notes switcher ────────────────────────────────────────
         RowLayout {
             id: headerRow
             Layout.fillWidth: true
-            Layout.preferredHeight: 28
+            Layout.preferredHeight: 40
             spacing: 8
 
-            HoverHandler {
-                cursorShape: Qt.PointingHandCursor
-            }
-            TapHandler {
-                onTapped: {
-                    root.editingGroupId = ""
-                    root.isExpanded = !root.isExpanded
-                }
-            }
-
-            // Horizontally Scrollable Pills Area
             Flickable {
-                id: pillsFlick
-                Layout.preferredHeight: 28
+                id: notesScroll
                 Layout.fillWidth: true
-                contentWidth: Math.max(width, pillsRow.implicitWidth)
-                contentHeight: 28
+                Layout.preferredHeight: 40
+                contentWidth: Math.max(width, noteSwitcher.implicitWidth)
+                contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
-                Layout.alignment: Qt.AlignVCenter
-
-                MouseArea {
-                    anchors.fill: parent
-                    z: -1
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        root.editingGroupId = ""
-                        root.isExpanded = !root.isExpanded
-                    }
-                }
 
                 WheelHandler {
-                    target: pillsFlick
-                    orientation: Qt.Horizontal
-                    property: "contentX"
-                }
-
-                WheelHandler {
-                    target: pillsFlick
+                    target: notesScroll
                     orientation: Qt.Vertical
                     onWheel: event => {
-                        pillsFlick.contentX = Math.max(0, Math.min(pillsFlick.contentWidth - pillsFlick.width, pillsFlick.contentX - event.angleDelta.y))
+                        notesScroll.contentX = Math.max(0, Math.min(notesScroll.contentWidth - notesScroll.width,
+                            notesScroll.contentX - event.angleDelta.y))
                     }
                 }
 
-                RowLayout {
-                    id: pillsRow
-                    height: 28
-                    spacing: 4
-
-                    Repeater {
-                        model: root.groups
-
-                        delegate: StyledRect {
-                            id: pillCard
-                            required property var modelData
-                            required property int index
-                            readonly property bool isActive: root.activeNoteId === pillCard.modelData.id
-                            readonly property bool isEditing: root.editingGroupId === pillCard.modelData.id
-                            readonly property bool hasNoteContent: !!(pillCard.modelData.note && pillCard.modelData.note.trim().length > 0)
-                            readonly property bool canDelete: root.groups.length > 1 && pillCard.modelData.id !== "today"
-
-                            implicitHeight: 26
-                            implicitWidth: pillInnerRow.implicitWidth + 16
-                            radius: Tokens.rounding.full
-                            color: isActive ? Qt.alpha(Colours.palette.m3tertiary, 0.22) : Colours.palette.m3surfaceContainerHigh
-
-                            border.width: 1
-                            border.color: isActive ? Colours.palette.m3tertiary : Qt.alpha(Colours.palette.m3tertiary, 0.18)
-
-                            Behavior on color { CAnim {} }
-                            Behavior on border.color { CAnim {} }
-
-                            RowLayout {
-                                id: pillInnerRow
-                                anchors.centerIn: parent
-                                spacing: 5
-
-                                // Content indicator dot (shows when note contains text)
-                                StyledRect {
-                                    visible: pillCard.hasNoteContent && !pillCard.isEditing
-                                    implicitWidth: 5
-                                    implicitHeight: 5
-                                    radius: Tokens.rounding.full
-                                    color: pillCard.isActive ? Colours.palette.m3tertiary : Qt.alpha(Colours.palette.m3onSurface, 0.45)
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-
-                                // Note title text
-                                StyledText {
-                                    visible: !pillCard.isEditing
-                                    text: pillCard.modelData.title || qsTr("Untitled")
-                                    font: Tokens.font.label.medium
-                                    color: pillCard.isActive ? Colours.palette.m3tertiary : Colours.palette.m3onSurface
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-
-                                // Inline rename field
-                                TextInput {
-                                    id: renameInput
-                                    visible: pillCard.isEditing
-                                    text: pillCard.modelData.title || ""
-                                    font: Tokens.font.label.medium
-                                    color: Colours.palette.m3onSurface
-                                    selectionColor: Qt.alpha(Colours.palette.m3tertiary, 0.4)
-                                    selectedTextColor: Colours.palette.m3onSurface
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    Layout.preferredWidth: Math.max(65, contentWidth + 10)
-
-                                    onAccepted: {
-                                        root.renameGroup(pillCard.modelData.id, text)
-                                    }
-
-                                    Keys.onEscapePressed: {
-                                        root.editingGroupId = ""
-                                    }
-                                }
-
-                                // Rename confirm checkmark
-                                MaterialIcon {
-                                    visible: pillCard.isEditing
-                                    text: "check"
-                                    fontStyle: Tokens.font.icon.small
-                                    color: Colours.palette.m3tertiary
-                                    Layout.alignment: Qt.AlignVCenter
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.renameGroup(pillCard.modelData.id, renameInput.text)
-                                    }
-                                }
-                            }
-
-                            TapHandler {
-                                onTapped: {
-                                    if (pillCard.isEditing) return
-                                    if (root.activeNoteId === pillCard.modelData.id) {
-                                        // Clicking active group toggles expand/shrink
-                                        root.isExpanded = !root.isExpanded
-                                    } else {
-                                        root.switchToNote(pillCard.modelData.id)
-                                    }
-                                }
-                                onDoubleTapped: {
-                                    if (!pillCard.isEditing) {
-                                        root.editingGroupId = pillCard.modelData.id
-                                        Qt.callLater(() => {
-                                            renameInput.forceActiveFocus()
-                                            renameInput.selectAll()
-                                        })
-                                    }
-                                }
-                            }
-
-                            TapHandler {
-                                acceptedButtons: Qt.MiddleButton | Qt.RightButton
-                                onTapped: {
-                                    if (pillCard.canDelete) {
-                                        root.removeGroup(pillCard.modelData.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Quick Add Pill (+ New)
-                    StyledRect {
-                        visible: !root.addingGroup
-                        implicitHeight: 26
-                        implicitWidth: addPillRow.implicitWidth + 16
-                        radius: Tokens.rounding.full
-                        color: Colours.palette.m3surfaceContainerHigh
-                        border.width: 1
-                        border.color: Qt.alpha(Colours.palette.m3tertiary, 0.22)
-
-                        Behavior on color { CAnim {} }
-                        Behavior on border.color { CAnim {} }
-
-                        RowLayout {
-                            id: addPillRow
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            MaterialIcon {
-                                text: "add"
-                                fontStyle: Tokens.font.icon.small
-                                color: Colours.palette.m3tertiary
-                            }
-
-                            StyledText {
-                                text: qsTr("New")
-                                font: Tokens.font.label.medium
-                                color: Colours.palette.m3tertiary
-                            }
-                        }
-
-                        HoverHandler { id: addHover }
-
-                        TapHandler {
-                            onTapped: {
-                                root.addingGroup = true
-                                root.editingGroupId = ""
-                                Qt.callLater(() => newGroupTitleInput.forceActiveFocus())
-                            }
-                        }
-                    }
-
-                    // Inline input when adding new group
-                    StyledRect {
-                        id: newGroupInputPill
-                        visible: root.addingGroup
-                        implicitHeight: 26
-                        implicitWidth: 160
-                        radius: Tokens.rounding.full
-                        color: Colours.palette.m3surfaceContainerHighest
-                        border.width: 1.5
-                        border.color: Colours.palette.m3tertiary
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 6
-                            spacing: 4
-
-                            TextInput {
-                                id: newGroupTitleInput
-                                Layout.fillWidth: true
-                                font: Tokens.font.label.medium
-                                color: Colours.palette.m3onSurface
-                                selectionColor: Qt.alpha(Colours.palette.m3tertiary, 0.4)
-                                selectedTextColor: Colours.palette.m3onSurface
-                                verticalAlignment: TextInput.AlignVCenter
-                                clip: true
-
-                                StyledText {
-                                    anchors.fill: parent
-                                    visible: !newGroupTitleInput.text && !newGroupTitleInput.activeFocus
-                                    text: qsTr("Note name...")
-                                    font: newGroupTitleInput.font
-                                    color: Qt.alpha(Colours.palette.m3onSurface, 0.45)
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                onAccepted: {
-                                    if (text.trim().length > 0) {
-                                        root.addGroup(text.trim())
-                                        text = ""
-                                    } else {
-                                        root.addingGroup = false
-                                    }
-                                }
-
-                                Keys.onEscapePressed: {
-                                    root.addingGroup = false
-                                    text = ""
-                                }
-                            }
-
-                            // Confirm
-                            MaterialIcon {
-                                text: "check"
-                                fontStyle: Tokens.font.icon.small
-                                color: Colours.palette.m3primary
-                                visible: newGroupTitleInput.text.trim().length > 0
-                                Layout.alignment: Qt.AlignVCenter
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (newGroupTitleInput.text.trim().length > 0) {
-                                            root.addGroup(newGroupTitleInput.text.trim())
-                                            newGroupTitleInput.text = ""
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Cancel
-                            MaterialIcon {
-                                text: "close"
-                                fontStyle: Tokens.font.icon.small
-                                color: Colours.palette.m3outline
-                                Layout.alignment: Qt.AlignVCenter
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.addingGroup = false
-                                        newGroupTitleInput.text = ""
-                                    }
-                                }
-                            }
+                BtnSwitcher {
+                    id: noteSwitcher
+                    y: (notesScroll.height - height) / 2
+                    model: root.groups.map(group => ({ text: group.title || qsTr("Untitled"), value: group.id }))
+                    currentValue: root.isExpanded ? root.activeNoteId : ""
+                    allowReclick: true
+                    showOnlyActiveText: false
+                    givenHeight: 38
+                    backgroundColor: Colours.palette.m3surfaceContainerLow
+                    borderColor: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
+                    onActivated: id => {
+                        if (id === root.activeNoteId) {
+                            root.isExpanded = !root.isExpanded
+                        } else {
+                            root.switchToNote(id)
+                            root.isExpanded = true
                         }
                     }
                 }
             }
 
-            // Delete active note button (Shown only when active note is custom / deletable)
-            ShakeDeleteButton {
-                id: deleteNoteBtn
-                readonly property bool canDelete: root.groups.length > 1 && root.activeNoteId !== "today"
-                visible: canDelete
-                Layout.alignment: Qt.AlignVCenter
-
-                onConfirmed: {
-                    root.removeGroup(root.activeNoteId)
+            IconButton {
+                visible: !root.addingGroup
+                type: IconButton.Text
+                icon: "add"
+                onClicked: {
+                    root.addingGroup = true
+                    root.editingGroupId = ""
+                    Qt.callLater(() => addGroupField.forceActiveFocus())
                 }
+            }
+            StyledTextField {
+                id: addGroupField
+                visible: root.addingGroup
+                Layout.preferredWidth: 200
+                placeholderText: qsTr("Group title")
+                onAccepted: {
+                    root.addGroup(text)
+                    clear()
+                }
+                Keys.onEscapePressed: {
+                    clear()
+                    root.addingGroup = false
+                }
+            }
+
+            IconButton {
+                visible: root.isExpanded && !root.addingGroup && !root.editingGroupId
+                type: IconButton.Text
+                icon: "edit"
+                onClicked: {
+                    root.editingGroupId = root.activeNoteId
+                    renameGroupField.text = root.currentGroup?.title || ""
+                    Qt.callLater(() => {
+                        renameGroupField.forceActiveFocus()
+                        renameGroupField.selectAll()
+                    })
+                }
+            }
+            StyledTextField {
+                id: renameGroupField
+                visible: !!root.editingGroupId
+                Layout.preferredWidth: 150
+                placeholderText: qsTr("Rename note")
+                onAccepted: {
+                    root.renameGroup(root.editingGroupId, text)
+                    focus = false
+                }
+                Keys.onEscapePressed: {
+                    root.editingGroupId = ""
+                    focus = false
+                }
+            }
+
+            ShakeDeleteButton {
+                visible: root.isExpanded && root.groups.length > 1 && root.activeNoteId !== "today"
+                Layout.alignment: Qt.AlignVCenter
+                onConfirmed: root.removeGroup(root.activeNoteId)
             }
         }
 
@@ -642,12 +428,6 @@ StyledRect {
                 onTextEdited: {
                     if (root.isSyncing) return
                     root.updateActiveNote(text)
-                }
-
-                onActiveFocusChanged: {
-                    if (!activeFocus && root.isExpanded) {
-                        root.isExpanded = false
-                    }
                 }
 
                 Keys.onEscapePressed: event => {
