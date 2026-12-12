@@ -63,7 +63,7 @@ FocusScope {
     StyledRect {
         id: card
         width: parent.width
-        implicitHeight: Math.max(46, content.implicitHeight + 16)
+        implicitHeight: Math.max(46, content.implicitHeight + 18)
         height: implicitHeight
         radius: 12
         color: Colours.tPalette.m3surfaceContainer
@@ -83,8 +83,8 @@ FocusScope {
         RowLayout {
             id: content
             anchors.fill: parent
-            anchors.margins: 8
-            spacing: 8
+            anchors.margins: 6
+            spacing: 6
 
             Item {
                 id: ringContainer
@@ -148,9 +148,14 @@ FocusScope {
             }
 
             StyledText {
+                id: timeText
                 Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: 78
+                Layout.minimumWidth: 78
+                Layout.maximumWidth: 78
                 text: FocusTimer.formattedTime
-                font: Tokens.font.title.small
+                horizontalAlignment: Text.AlignHCenter
+                font: Qt.font({ family: Tokens.font.mono.medium.family, pixelSize: 16, weight: Font.Medium })
                 color: Colours.palette.m3onSurface
             }
 
@@ -170,6 +175,78 @@ FocusScope {
                     if (preset)
                         FocusTimer.setPreset(preset.value, preset.minutes)
                 }
+            }
+        }
+
+        Canvas {
+            anchors.fill: parent
+            z: 2
+            visible: FocusTimer.isRunning
+            opacity: 0.8
+            property real phase: 0
+            onPhaseChanged: requestPaint()
+            NumberAnimation on phase {
+                from: 0
+                to: 1
+                duration: 3600
+                loops: Animation.Infinite
+                running: FocusTimer.isRunning
+            }
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                const inset = 1.5
+                const w = width - inset * 2
+                const h = height - inset * 2
+                const r = Math.min(10.5, w / 2, h / 2)
+                const straightX = w - 2 * r
+                const straightY = h - 2 * r
+                const arc = Math.PI * r / 2
+                const perimeter = 2 * (straightX + straightY) + 4 * arc
+                if (perimeter <= 0) return
+                function pointAt(distance) {
+                    let d = ((distance % perimeter) + perimeter) % perimeter
+                    if (d < straightX) return [inset + r + d, inset]
+                    d -= straightX
+                    if (d < arc) {
+                        const a = -Math.PI / 2 + d / r
+                        return [inset + w - r + r * Math.cos(a), inset + r + r * Math.sin(a)]
+                    }
+                    d -= arc
+                    if (d < straightY) return [inset + w, inset + r + d]
+                    d -= straightY
+                    if (d < arc) {
+                        const a = d / r
+                        return [inset + w - r + r * Math.cos(a), inset + h - r + r * Math.sin(a)]
+                    }
+                    d -= arc
+                    if (d < straightX) return [inset + w - r - d, inset + h]
+                    d -= straightX
+                    if (d < arc) {
+                        const a = Math.PI / 2 + d / r
+                        return [inset + r + r * Math.cos(a), inset + h - r + r * Math.sin(a)]
+                    }
+                    d -= arc
+                    if (d < straightY) return [inset, inset + h - r - d]
+                    d -= straightY
+                    const a = Math.PI + d / r
+                    return [inset + r + r * Math.cos(a), inset + r + r * Math.sin(a)]
+                }
+                const length = Math.min(58, perimeter / 5)
+                const start = phase * perimeter
+                const first = pointAt(start)
+                ctx.beginPath()
+                ctx.moveTo(first[0], first[1])
+                for (let distance = 2; distance < length; distance += 2) {
+                    const point = pointAt(start + distance)
+                    ctx.lineTo(point[0], point[1])
+                }
+                const last = pointAt(start + length)
+                ctx.lineTo(last[0], last[1])
+                ctx.strokeStyle = ringContainer.activeColour
+                ctx.lineWidth = 1.7
+                ctx.lineCap = "round"
+                ctx.stroke()
             }
         }
     }
