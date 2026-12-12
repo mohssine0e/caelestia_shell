@@ -22,6 +22,9 @@ Item {
     property string selectedLessonId: ""
     property string selectedSection: ""
     property string query: ""
+    property bool generateOpen: false
+    property string pendingDeleteLessonId: ""
+    property string pendingDeleteTopic: ""
     property string errorMessage: ""
     property var request: ({})
     property bool reloadQueued: false
@@ -50,6 +53,34 @@ Item {
         root.selectedLessonId = id
     }
 
+    function requestDeleteLesson(): void {
+        if (!root.selectedLesson || root.selectedLesson.read_only || indexProcess.running) return
+        const id = root.selectedLessonId
+        if (root.pendingDeleteLessonId === id) {
+            deleteTimer.stop()
+            root.pendingDeleteLessonId = ""
+            root.run("delete-lesson", { id: id })
+        } else {
+            root.pendingDeleteTopic = ""
+            root.pendingDeleteLessonId = id
+            deleteTimer.restart()
+        }
+    }
+
+    function requestDeleteTopic(): void {
+        if (!root.selectedTopic || root.topicLessons.some(item => item.read_only) || indexProcess.running) return
+        const topic = root.selectedTopic
+        if (root.pendingDeleteTopic === topic) {
+            deleteTimer.stop()
+            root.pendingDeleteTopic = ""
+            root.run("delete-topic", { topic: topic })
+        } else {
+            root.pendingDeleteLessonId = ""
+            root.pendingDeleteTopic = topic
+            deleteTimer.restart()
+        }
+    }
+
     function run(action, payload = ({})): void {
         if (indexProcess.running) {
             if (action === "list") root.reloadQueued = true
@@ -69,8 +100,13 @@ Item {
                 root.errorMessage = result.error || qsTr("The lesson action failed.")
             } else {
                 root.lessons = result.lessons || []
+                if (root.request.action === "delete-lesson" || root.request.action === "delete-topic") {
+                    root.pendingDeleteLessonId = ""
+                    root.pendingDeleteTopic = ""
+                }
                 if (root.request.action === "generate") {
                     generateText.text = ""
+                    root.generateOpen = false
                     root.selectTopic(root.lessons.find(item => item.id === result.lesson_id)?.topic || "")
                 } else if (!root.selectedTopic || !root.topics.includes(root.selectedTopic)) {
                     root.selectTopic(root.visibleTopics[0] || root.topics[0] || "")
@@ -104,8 +140,23 @@ Item {
         running: root.visible
         onTriggered: root.run("list")
     }
+    Timer {
+        id: deleteTimer
+        interval: 4000
+        onTriggered: {
+            root.pendingDeleteLessonId = ""
+            root.pendingDeleteTopic = ""
+        }
+    }
+    onSelectedTopicChanged: {
+        root.pendingDeleteTopic = ""
+        root.pendingDeleteLessonId = ""
+    }
+    onSelectedLessonIdChanged: root.pendingDeleteLessonId = ""
     onVisibleChanged: {
         if (visible) {
+            root.generateOpen = false
+            generateText.text = ""
             root.run("list")
             root.forceActiveFocus()
         }
@@ -117,6 +168,25 @@ Item {
         color: Colours.palette.m3surface
         border.width: 1
         border.color: Colours.palette.m3outlineVariant
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            anchors.topMargin: 1
+            height: header.height + lessonBar.height - 1
+            radius: Tokens.rounding.medium
+            color: Colours.palette.m3surfaceContainerLow
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+            }
+        }
 
         Item {
             id: header
@@ -131,8 +201,8 @@ Item {
             }
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 10
+                anchors.leftMargin: 10
+                anchors.rightMargin: 8
                 spacing: 8
                 Item {
                     id: topicStrip
@@ -189,7 +259,7 @@ Item {
                         visible: topicsScroll.contentX > 1
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: Colours.palette.m3surface }
+                            GradientStop { position: 0; color: Colours.palette.m3surfaceContainerLow }
                             GradientStop { position: 1; color: "transparent" }
                         }
                     }
@@ -203,18 +273,30 @@ Item {
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0; color: "transparent" }
-                            GradientStop { position: 1; color: Colours.palette.m3surface }
+                            GradientStop { position: 1; color: Colours.palette.m3surfaceContainerLow }
                         }
+                    }
+                }
+                IconButton {
+                    visible: !root.generateOpen
+                    icon: "add"
+                    type: ButtonBase.Text
+                    font: Tokens.font.icon.small
+                    onClicked: {
+                        root.generateOpen = true
+                        Qt.callLater(() => generateText.forceActiveFocus())
                     }
                 }
                 Rectangle {
                     id: generateInput
+                    visible: root.generateOpen
                     Layout.preferredWidth: 175
                     Layout.preferredHeight: 31
                     radius: 7
-                    color: Colours.palette.m3surfaceContainerLow
-                    border.width: generateText.activeFocus ? 1 : 0
-                    border.color: Colours.palette.m3primary
+                    color: Colours.palette.m3surface
+                    border.width: 1
+                    border.color: generateText.activeFocus ? Colours.palette.m3primary
+                        : Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
                     opacity: indexProcess.running ? 0.65 : 1
                     MaterialIcon {
                         id: generateIcon
@@ -242,6 +324,9 @@ Item {
                         selectByMouse: true
                         clip: true
                         enabled: !indexProcess.running
+                        onEditingFinished: {
+                            if (!text.trim() && !indexProcess.running) root.generateOpen = false
+                        }
                         onAccepted: {
                             const topic = text.trim()
                             if (topic) root.run("generate", { topic: topic })
@@ -250,7 +335,7 @@ Item {
                     StyledText {
                         anchors.left: generateText.left
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !generateText.text
+                        visible: !generateText.text && (!generateText.activeFocus || indexProcess.running)
                         text: indexProcess.running ? qsTr("Generating…") : qsTr("AI generate topic…")
                         color: Colours.palette.m3onSurfaceVariant
                         font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
@@ -262,23 +347,16 @@ Item {
                     Layout.preferredWidth: 150
                     Layout.preferredHeight: 31
                     radius: 7
-                    color: Colours.palette.m3surfaceContainerLow
-                    border.width: searchText.activeFocus ? 1 : 0
-                    border.color: Colours.palette.m3primary
-                    MaterialIcon {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 9
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "search"
-                        color: Colours.palette.m3onSurfaceVariant
-                        fontStyle: Tokens.font.icon.small
-                    }
+                    color: Colours.palette.m3surface
+                    border.width: 1
+                    border.color: searchText.activeFocus ? Colours.palette.m3primary
+                        : Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
                     TextInput {
                         id: searchText
                         anchors.left: parent.left
-                        anchors.leftMargin: 31
-                        anchors.right: searchHint.left
-                        anchors.rightMargin: 5
+                        anchors.leftMargin: 10
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.topMargin: 4
@@ -292,14 +370,25 @@ Item {
                         clip: true
                         onTextEdited: root.query = text
                     }
-                    StyledText {
-                        anchors.left: searchText.left
+                    Row {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !searchText.text
-                        text: qsTr("Search…")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
-                            weight: Tokens.font.body.small.weight })
+                        spacing: 5
+                        visible: !searchText.text && !searchText.activeFocus
+                        MaterialIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "search"
+                            color: Colours.palette.m3onSurfaceVariant
+                            fontStyle: Tokens.font.icon.small
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Search…")
+                            color: Colours.palette.m3onSurfaceVariant
+                            font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
+                                weight: Tokens.font.body.small.weight })
+                        }
                     }
                     StyledText {
                         id: searchHint
@@ -307,20 +396,11 @@ Item {
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         text: "/"
+                        visible: !searchText.activeFocus && !searchText.text
                         color: Colours.palette.m3outline
                         font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 10,
                             weight: Tokens.font.label.small.weight })
                     }
-                }
-                IconButton {
-                    icon: "refresh"
-                    type: ButtonBase.Text
-                    onClicked: root.run("list")
-                }
-                IconButton {
-                    icon: "close"
-                    type: ButtonBase.Text
-                    onClicked: root.closeRequested()
                 }
             }
         }
@@ -333,8 +413,8 @@ Item {
             height: 39
             Flickable {
                 anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
                 contentWidth: lessonRow.implicitWidth
                 contentHeight: height
                 clip: true
@@ -402,6 +482,7 @@ Item {
         }
 
         MarkdownLessonView {
+            id: lessonView
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
@@ -411,7 +492,10 @@ Item {
             targetHeading: root.selectedSection
             filePath: root.selectedLesson?.path || ""
             readOnly: root.selectedLesson?.read_only || false
+            deletePending: root.pendingDeleteLessonId === root.selectedLessonId
+            deletionEnabled: !indexProcess.running
             onLessonsChanged: root.run("list")
+            onDeleteRequested: root.requestDeleteLesson()
         }
         Flickable {
             id: topicIndex
@@ -419,7 +503,7 @@ Item {
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
-            anchors.margins: 18
+            anchors.margins: 12
             visible: !!root.selectedTopic && !root.selectedLesson
             contentWidth: width
             contentHeight: indexColumn.implicitHeight
@@ -430,26 +514,40 @@ Item {
                 id: indexColumn
                 width: topicIndex.width
                 spacing: 3
-                Row {
+                RowLayout {
+                    width: parent.width
                     spacing: 8
                     height: 28
                     MaterialIcon {
-                        anchors.verticalCenter: parent.verticalCenter
+                        Layout.alignment: Qt.AlignVCenter
                         text: "account_tree"
                         color: Colours.palette.m3primary
                         fontStyle: Tokens.font.icon.small
                     }
                     StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
                         text: root.selectedTopic
                         color: Colours.palette.m3onSurface
                         font: Tokens.font.title.small
+                        elide: Text.ElideRight
                     }
                     StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
+                        Layout.alignment: Qt.AlignVCenter
                         text: qsTr("· %1 lessons").arg(root.topicLessons.length)
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.label.small
+                    }
+                    TextButton {
+                        visible: root.topicLessons.length > 0 && !root.topicLessons.some(item => item.read_only)
+                        enabled: !indexProcess.running
+                        text: root.pendingDeleteTopic === root.selectedTopic
+                            ? qsTr("Confirm delete") : qsTr("Delete concept")
+                        type: TextButton.Text
+                        font: Tokens.font.label.small
+                        horizontalPadding: 6
+                        verticalPadding: 3
+                        onClicked: root.requestDeleteTopic()
                     }
                 }
                 Repeater {
@@ -555,7 +653,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.margins: 16
+            anchors.margins: 12
             visible: !!root.errorMessage
             text: root.errorMessage
             color: Colours.palette.m3error
@@ -566,8 +664,15 @@ Item {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (searchText.activeFocus || generateText.activeFocus) root.forceActiveFocus()
-            else root.closeRequested()
+            if (generateText.activeFocus) {
+                generateText.text = ""
+                root.generateOpen = false
+                root.forceActiveFocus()
+            } else if (searchText.activeFocus) {
+                root.forceActiveFocus()
+            } else {
+                root.closeRequested()
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !generateText.activeFocus) {
             searchText.forceActiveFocus()

@@ -20,7 +20,10 @@ Rectangle {
     property string targetHeading: ""
     property string filePath: ""
     property bool readOnly: false
+    property bool deletePending: false
+    property bool deletionEnabled: true
     signal lessonsChanged()
+    signal deleteRequested()
     property string rawMarkdown: ""
     property string revision: ""
     property string lessonTitle: ""
@@ -386,7 +389,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.margins: 12
         spacing: 12
 
         Rectangle {
@@ -453,6 +456,13 @@ Rectangle {
                     visible: root.editMode
                     label: qsTr("Cancel")
                     onTriggered: root.editMode = false
+                }
+                HeaderAction {
+                    actionIcon: "delete_outline"
+                    label: root.deletePending ? qsTr("Confirm delete") : qsTr("Delete lesson")
+                    visible: !root.readOnly
+                    enabled: root.deletionEnabled && !root.busy && !root.editMode
+                    onTriggered: root.deleteRequested()
                 }
             }
         }

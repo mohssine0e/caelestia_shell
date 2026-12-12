@@ -204,6 +204,74 @@ def save(payload: dict[str, Any]) -> dict[str, Any]:
     return response(entry['id'])
 
 
+def delete_lessons(payload: dict[str, Any], whole_topic: bool = False) -> dict[str, Any]:
+    entries = lessons()
+    if whole_topic:
+        topic = str(payload.get('topic', '')).strip()
+        selected = [item for item in entries if item['topic'] == topic] if topic else []
+    else:
+        lesson_id = str(payload.get('id', '')).strip()
+        selected = [item for item in entries if item['id'] == lesson_id] if lesson_id else []
+    if not selected:
+        raise ValueError('Concept not found.' if whole_topic else 'Lesson not found.')
+    if any(item['read_only'] for item in selected):
+        raise ValueError('Captured notes must be deleted from the capture workflow.')
+
+    selected_ids = {item['id'] for item in selected}
+    paths = [Path(item['path']) for item in selected]
+    for path in paths:
+        if not path.is_file() or path.is_symlink() or ROOT not in path.resolve().parents:
+            raise ValueError('Lesson path is unavailable.')
+    folders = {path.parent for path in paths}
+    manifests = {}
+    for folder in folders:
+        manifest_path = folder / 'course.json'
+        if manifest_path.exists():
+            original = manifest_path.read_text(encoding='utf-8')
+            manifest = json.loads(original)
+            if not isinstance(manifest, dict) or not isinstance(manifest.get('lessons'), list):
+                raise ValueError('Invalid course manifest.')
+            remaining = [name for name in manifest['lessons']
+                         if name not in {path.name for path in paths if path.parent == folder}]
+            manifests[manifest_path] = (original, manifest, remaining)
+
+    trash = STATE.parent / 'lesson_trash' / uuid.uuid4().hex
+    moved = []
+    try:
+        for path in paths:
+            destination = trash / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path), str(destination))
+            moved.append((path, destination))
+        for manifest_path, (original, manifest, remaining) in manifests.items():
+            if remaining:
+                manifest['lessons'] = remaining
+                atomic_write(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+            else:
+                destination = trash / manifest_path.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(manifest_path), str(destination))
+                moved.append((manifest_path, destination))
+        state = read_state()
+        state['suggestions'] = [item for item in state['suggestions']
+                                if item.get('lesson_id') not in selected_ids]
+        for lesson_id in selected_ids:
+            state['undo'].pop(lesson_id, None)
+        write_state(state)
+    except Exception:
+        for path, destination in reversed(moved):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(destination), str(path))
+        for manifest_path, (original, _, _) in manifests.items():
+            if manifest_path.exists():
+                atomic_write(manifest_path, original)
+        raise
+    for folder in folders:
+        if folder.exists() and not any(folder.iterdir()):
+            folder.rmdir()
+    return {'success': True, 'deleted_count': len(selected), 'lessons': lessons()}
+
+
 def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     query = str(payload.get('topic', '')).strip()
     if not query or len(query) > 120 or notes_backend._detect_sensitive_content(query):
@@ -512,6 +580,8 @@ def main() -> int:
             'list': list_response,
             'read': lambda: response(str(payload.get('id', ''))),
             'save': lambda: save(payload),
+            'delete-lesson': lambda: delete_lessons(payload),
+            'delete-topic': lambda: delete_lessons(payload, True),
             'generate': lambda: generate_course(payload),
             'ask': lambda: review(payload),
             'fill': lambda: review(payload, True),
