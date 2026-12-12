@@ -930,7 +930,6 @@ FocusScope {
             }
 
             onToggleRequested: function(taskIdx) { dataManager.toggleTask(taskIdx) }
-            onPinRequested: function(taskIdx) { dataManager.togglePin(taskIdx) }
             onRenameRequested: function(taskIdx, newTitle) { dataManager.renameTask(taskIdx, newTitle) }
             onDeleteRequested: function(taskIdx) { dataManager.deleteTask(taskIdx) }
             onAddSubtaskRequested: function(taskIdx, title) { dataManager.addSubtask(taskIdx, title) }

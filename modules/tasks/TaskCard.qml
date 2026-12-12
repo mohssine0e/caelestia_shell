@@ -93,7 +93,6 @@ Item {
 
     // ── Signals ──────────────────────────────────────────────────
     signal toggleRequested(int taskIdx)
-    signal pinRequested(int taskIdx)
     signal renameRequested(int taskIdx, string newTitle)
     signal deleteRequested(int taskIdx)
     signal addSubtaskRequested(int taskIdx, string title)
@@ -186,21 +185,11 @@ Item {
              : Colours.tPalette.m3surfaceContainerLow
 
         // ── Border ──
-        border.width: 1
-        border.color: root.isSelected ? Qt.alpha(Colours.palette.m3primary, 0.45) : Qt.alpha(Colours.palette.m3outlineVariant, 0.45)
-
-        // ── Pinned visual indicator ──
-        StyledRect {
-            visible: root.isPinned
-            anchors {
-                left: parent.left
-                top: parent.top
-                bottom: parent.bottom
-            }
-            width: 3
-            radius: Tokens.rounding.small
-            color: Colours.palette.m3primary
-        }
+        border.width: root.isPinned ? 2 : 1
+        border.color: root.isPinned
+            ? Qt.alpha(Colours.palette.m3primary, root.isSelected ? 0.75 : 0.55)
+            : (root.isSelected ? Qt.alpha(Colours.palette.m3primary, 0.45)
+                               : Qt.alpha(Colours.palette.m3outlineVariant, 0.45))
 
         // No Behavior on implicitHeight: animating it re-flowed the whole
         // ListView (and resized the popout) on every frame.
@@ -227,26 +216,9 @@ Item {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.small
 
-                // ── Expander / Collapser ─────────────────────────
-                MaterialIcon {
-                    text: root.expanded ? "expand_more" : "chevron_right"
-                    fontStyle: Tokens.font.icon.medium
-                    color: root.expanded ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
-                    opacity: root.expanded ? 1 : 0.5
-
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.nav?.setTaskExpanded(root.taskData.todoId, !root.expanded)
-                            root.selectionRequested(root.taskIndex)
-                        }
-                    }
-                }
-
                 // ── Checkbox / Icon ─────────────────────────────
                 Item {
+                    id: checkboxArea
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
                     // (was anchors.verticalCenter — anchors on a layout child
@@ -302,36 +274,6 @@ Item {
                                     root.selectionRequested(root.taskIndex)
                                 }
                             }
-                        }
-                    }
-                }
-
-                // ── Interactive Star Pin Button (Option 4) ─────
-                Item {
-                    visible: !root.isEditing && (root.isPinned || root.isSelected)
-                    Layout.preferredWidth: 20
-                    Layout.preferredHeight: 20
-                    Layout.alignment: Qt.AlignVCenter
-
-                    MaterialIcon {
-                        anchors.centerIn: parent
-                        text: "star"
-                        fill: root.isPinned ? 1 : 0
-                        fontStyle: Tokens.font.icon.small
-                        color: root.isPinned ? Colours.favouriteColour : Colours.palette.m3onSurfaceVariant
-                        opacity: root.isPinned ? 1.0 : 0.65
-
-                        Behavior on color { enabled: root.animate; CAnim {} }
-                        Behavior on opacity { enabled: root.animate; CAnim {} }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.selectionRequested(root.taskIndex)
-                            root.pinRequested(root.taskIndex)
                         }
                     }
                 }
@@ -625,7 +567,8 @@ Item {
             ColumnLayout {
                 visible: root.expanded
                 Layout.fillWidth: true
-                Layout.leftMargin: 11
+                // Align the child tree spine with the parent checkbox center.
+                Layout.leftMargin: checkboxArea.width / 2 - 6
                 spacing: 0
 
                 Repeater {
