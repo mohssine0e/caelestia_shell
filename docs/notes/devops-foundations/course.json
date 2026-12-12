@@ -1,0 +1,5 @@
+{
+  "id": "devops-foundations",
+  "title": "DevOps Foundations",
+  "lessons": ["01-delivery-pipeline.md", "02-containers-and-deployment.md", "03-observability-and-reliability.md"]
+}

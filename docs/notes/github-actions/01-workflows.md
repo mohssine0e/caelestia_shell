@@ -8,11 +8,6 @@ order: 10
 
 A **workflow** is an automated YAML pipeline stored in `.github/workflows/`. Every workflow reacts to an **event** (`on:`) and runs one or more **jobs** on **runners**.
 
-## Quick recall
-
-- `on:` chooses the trigger; `jobs` groups work; `steps` run commands or actions.
-- Jobs run independently unless `needs` orders them. Use artifacts to pass files between jobs.
-
 ```diagram
 title: GitHub Actions Execution Flow
 Event (push / PR) -> Workflow (.yml)

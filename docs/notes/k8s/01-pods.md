@@ -6,11 +6,6 @@ order: 20
 ---
 # Kubernetes — Pods
 
-## Quick recall
-
-- A Pod is Kubernetes' smallest schedulable unit: one or more containers sharing network and storage context.
-- A controller normally owns Pods; change the controller to replace or scale them.
-
 A **Pod** is the smallest deployable unit in Kubernetes. It wraps one or more tightly coupled containers that share **network (same IP)** and **storage volumes**.
 
 ```diagram
@@ -22,13 +17,22 @@ App Container (:8080) -> Shared Volume
 Sidecar Container -> Shared Volume
 ```
 
-## Key Points
+## Pod behavior
+
+### Shared network
 
 - Containers inside the same Pod talk over `localhost`.
+
+### Lifecycle and access
+
 - Pods are **ephemeral** — if a Pod dies, it is replaced with a new IP, never resurrected.
 - In production, you rarely create bare Pods directly; a **Deployment** manages them for you.
 
 > **Watch out:** Never rely on a Pod's IP address directly. Always route traffic through a **Service**.
+
+## Pod manifest and inspection
+
+This example defines one Pod and shows how I inspect it after creation.
 
 ```yaml
 apiVersion: v1

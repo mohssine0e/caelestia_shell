@@ -6,20 +6,7 @@ order: 20
 ---
 # Runners & Execution Context
 
-## Quick recall
-
-- A runner is the machine that executes a job; each job gets its own workspace.
-- Use GitHub hosted runners for managed, disposable execution; self hosted runners need your own maintenance and security controls.
-
-A **runner** is the machine that executes a job. Each job gets a **fresh, isolated VM** (or container) and is destroyed after the job finishes.
-
-```diagram
-title: Runner Lifecycle
-Job Queued -> Provision Runner
-Provision Runner -> Checkout Repo
-Checkout Repo -> Run Steps
-Run Steps -> Destroy Runner
-```
+A **runner** is the machine that executes a job. GitHub-hosted jobs normally get a fresh runner environment; a self-hosted runner is managed by its owner and may persist between jobs. I treat those two isolation and cleanup models differently.
 
 ## GitHub-Hosted vs Self-Hosted
 

@@ -6,13 +6,20 @@ order: 30
 ---
 # Kubernetes — Deployments
 
-## Quick recall
-
-- I use a Deployment for interchangeable replicas. A StatefulSet fits Pods that need stable identity or persistent storage.
-- A Deployment owns ReplicaSets; each ReplicaSet maintains the desired number of Pods from a Pod template.
-- The selector must match the Pod template labels. The template is the blueprint for each new Pod.
-
 ## Run and update replicated Pods
+
+```diagram
+title: Deployment reconciliation and rollout
+Deployment desired replicas -> ReplicaSet
+ReplicaSet -> Pod replicas
+Deployment template change -> New ReplicaSet
+New ReplicaSet -> Ready replacement Pods
+Ready replacement Pods -> Old Pods scaled down
+```
+
+The Deployment controller creates or updates ReplicaSets; each ReplicaSet creates Pods from its template. Readiness gates a rollout so old replicas are removed as replacements become usable. A StatefulSet is a better fit when Pods need stable identity or ordered storage lifecycle.
+
+### ReplicaSets and rollout
 
 - I use a Deployment for interchangeable replicas. A StatefulSet fits Pods that need stable identity or persistent storage.
 - A Deployment owns ReplicaSets; each ReplicaSet maintains the desired number of Pods from a Pod template.
@@ -20,6 +27,8 @@ order: 30
 - Changing the Pod template, such as its image, starts a new ReplicaSet and rolling update. Changing only replicas does not create a new revision.
 - Readiness tells a Service when new Pods can receive traffic during a rollout.
 - If I roll back a bad live revision, I also update my saved manifest or Git source so a later apply does not bring the bad image back.
+
+### Deployment manifest
 
 This is how I keep two NGINX Pods running
 
