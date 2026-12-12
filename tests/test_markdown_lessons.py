@@ -45,6 +45,8 @@ class MarkdownLessonsTest(unittest.TestCase):
         first = created['lesson_id']
         original = lessons.response(first)
         self.assertIn('## Quick recall', original['content'])
+        self.assertIn({'title': 'Quick recall', 'level': 2},
+                      lessons.lessons()[0]['sections'])
 
         with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
             'answer': 'The overview explains the idea.', 'suggestions': []}), 'mock')):
@@ -83,6 +85,43 @@ class MarkdownLessonsTest(unittest.TestCase):
             lessons.generate_course({'topic': 'Sample'})
         with self.assertRaises(ValueError):
             lessons.save({'id': result['lesson_id'], 'revision': 'stale', 'content': 'x'})
+
+    def test_ask_can_propose_precise_diagram_replacement(self):
+        self.provider({'title': 'Kubernetes', 'lessons': [
+            {'subconcept': 'Overview', 'title': 'Overview',
+             'content': '## Architecture\n\n```diagram\ntitle: Flow\nClient -> API\n```'},
+            {'subconcept': 'Commands', 'title': 'Commands',
+             'content': '## Inspect\n\n```bash\nkubectl get pods\n```'},
+        ]})
+        lesson_id = lessons.generate_course({'topic': 'Kubernetes'})['lesson_id']
+        old = '```diagram\ntitle: Flow\nClient -> API\n```'
+        new = '```diagram\ntitle: Flow\nClient -> API\nAPI -> etcd\n```'
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'I can make that flow clearer.',
+            'suggestions': [{'action': 'replace', 'heading': 'Architecture',
+                             'before': old, 'after': new, 'reason': 'Show the API state store.'}],
+        }), 'mock')):
+            proposed = lessons.review({'id': lesson_id, 'question': 'Clarify this diagram'})
+        self.assertEqual(1, len(proposed['suggestions']))
+        self.assertIn(old, lessons.response(lesson_id)['content'])
+        accepted = lessons.accept({'id': lesson_id, 'suggestion_id': proposed['suggestions'][0]['id']})
+        self.assertIn(new, accepted['content'])
+        self.assertNotIn(old, accepted['content'])
+
+    def test_course_without_diagram_is_allowed(self):
+        self.provider({'title': 'Small topic', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': 'A concise definition.\n\n```bash\necho ok\n```'},
+            {'subconcept': 'Usage', 'title': 'Usage',
+             'content': 'A practical explanation.\n\n```bash\necho done\n```'},
+        ]})
+        created = lessons.generate_course({'topic': 'Small topic'})
+        self.assertEqual(2, len(created['lessons']))
+        path = Path(created['lessons'][0]['path'])
+        path.write_text(path.read_text() + '\n## Added later\n\nA concise explanation.\n\n### Detail\n\n```bash\n## Not a heading\n```\n')
+        sections = next(item['sections'] for item in lessons.lessons() if item['id'] == created['lesson_id'])
+        self.assertEqual([{'title': 'Added later', 'level': 2},
+                          {'title': 'Detail', 'level': 3}], sections)
 
     def test_capture_archive_stays_local_and_read_only(self):
         database = Path(self.temp.name) / 'captures.sqlite'

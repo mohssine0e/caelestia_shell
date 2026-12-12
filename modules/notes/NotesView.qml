@@ -20,6 +20,7 @@ Item {
     property var lessons: []
     property string selectedTopic: ""
     property string selectedLessonId: ""
+    property string selectedSection: ""
     property string query: ""
     property string errorMessage: ""
     property var request: ({})
@@ -40,8 +41,13 @@ Item {
 
     function selectTopic(topic): void {
         root.selectedTopic = topic
-        const first = root.lessons.find(item => item.topic === topic)
-        root.selectedLessonId = first ? first.id : ""
+        root.selectedLessonId = ""
+        root.selectedSection = ""
+    }
+
+    function openLesson(id, section = ""): void {
+        root.selectedSection = section
+        root.selectedLessonId = id
     }
 
     function run(action, payload = ({})): void {
@@ -52,6 +58,7 @@ Item {
         root.errorMessage = ""
         root.request = Object.assign({ action: action }, payload)
         indexProcess.command = ["python3", Quickshell.shellPath("scripts/markdown_lessons.py"), action]
+        indexProcess.stdinEnabled = true
         indexProcess.running = true
     }
 
@@ -63,11 +70,12 @@ Item {
             } else {
                 root.lessons = result.lessons || []
                 if (root.request.action === "generate") {
-                    generateInput.text = ""
-                    root.selectedLessonId = result.lesson_id || ""
-                    root.selectedTopic = root.lessons.find(item => item.id === root.selectedLessonId)?.topic || ""
-                } else if (!root.selectedLesson || !root.lessons.some(item => item.id === root.selectedLessonId)) {
+                    generateText.text = ""
+                    root.selectTopic(root.lessons.find(item => item.id === result.lesson_id)?.topic || "")
+                } else if (!root.selectedTopic || !root.topics.includes(root.selectedTopic)) {
                     root.selectTopic(root.visibleTopics[0] || root.topics[0] || "")
+                } else if (root.selectedLessonId && !root.selectedLesson) {
+                    root.selectedLessonId = ""
                 }
             }
         } catch (error) {
@@ -82,11 +90,20 @@ Item {
     Process {
         id: indexProcess
         stdinEnabled: true
-        onStarted: write(JSON.stringify(root.request) + "\n")
+        onStarted: {
+            write(JSON.stringify(root.request) + "\n")
+            stdinEnabled = false
+        }
         stdout: StdioCollector { onStreamFinished: root.finish(text) }
     }
 
     Component.onCompleted: root.run("list")
+    Timer {
+        interval: 15000
+        repeat: true
+        running: root.visible
+        onTriggered: root.run("list")
+    }
     onVisibleChanged: {
         if (visible) {
             root.run("list")
@@ -117,10 +134,13 @@ Item {
                 anchors.leftMargin: 14
                 anchors.rightMargin: 10
                 spacing: 8
-                Flickable {
-                    id: topicsScroll
+                Item {
+                    id: topicStrip
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Flickable {
+                    id: topicsScroll
+                    anchors.fill: parent
                     contentWidth: topicRow.implicitWidth
                     contentHeight: height
                     clip: true
@@ -139,6 +159,10 @@ Item {
                                 radius: 7
                                 color: root.selectedTopic === modelData
                                     ? Colours.palette.m3secondaryContainer : Colours.palette.m3surfaceContainerLow
+                                border.width: 1
+                                border.color: root.selectedTopic === modelData
+                                    ? Qt.alpha(Colours.palette.m3primary, 0.7)
+                                    : Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
                                 StyledText {
                                     id: topicLabel
                                     anchors.centerIn: parent
@@ -156,37 +180,137 @@ Item {
                         }
                     }
                 }
-                TextField {
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 16
+                        z: 1
+                        visible: topicsScroll.contentX > 1
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Colours.palette.m3surface }
+                            GradientStop { position: 1; color: "transparent" }
+                        }
+                    }
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 16
+                        z: 1
+                        visible: topicsScroll.contentX < topicsScroll.contentWidth - topicsScroll.width - 1
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: "transparent" }
+                            GradientStop { position: 1; color: Colours.palette.m3surface }
+                        }
+                    }
+                }
+                Rectangle {
                     id: generateInput
                     Layout.preferredWidth: 175
                     Layout.preferredHeight: 31
-                    placeholderText: indexProcess.running ? qsTr("Generating…") : qsTr("AI generate topic…")
-                    enabled: !indexProcess.running
-                    color: Colours.palette.m3onSurface
-                    font: Tokens.font.body.small
-                    background: Rectangle {
-                        radius: 7
-                        color: Colours.palette.m3surfaceContainerLow
-                        border.width: generateInput.activeFocus ? 1 : 0
-                        border.color: Colours.palette.m3primary
+                    radius: 7
+                    color: Colours.palette.m3surfaceContainerLow
+                    border.width: generateText.activeFocus ? 1 : 0
+                    border.color: Colours.palette.m3primary
+                    opacity: indexProcess.running ? 0.65 : 1
+                    MaterialIcon {
+                        id: generateIcon
+                        anchors.left: parent.left
+                        anchors.leftMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: indexProcess.running ? "hourglass_top" : "auto_awesome"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.small
                     }
-                    onAccepted: if (text.trim()) root.run("generate", { topic: text.trim() })
+                    TextInput {
+                        id: generateText
+                        anchors.left: generateIcon.right
+                        anchors.leftMargin: 7
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.topMargin: 4
+                        anchors.bottomMargin: 4
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Colours.palette.m3onSurface
+                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
+                            weight: Tokens.font.body.small.weight })
+                        selectByMouse: true
+                        clip: true
+                        enabled: !indexProcess.running
+                        onAccepted: {
+                            const topic = text.trim()
+                            if (topic) root.run("generate", { topic: topic })
+                        }
+                    }
+                    StyledText {
+                        anchors.left: generateText.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !generateText.text
+                        text: indexProcess.running ? qsTr("Generating…") : qsTr("AI generate topic…")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
+                            weight: Tokens.font.body.small.weight })
+                    }
                 }
-                TextField {
+                Rectangle {
                     id: searchInput
                     Layout.preferredWidth: 150
                     Layout.preferredHeight: 31
-                    placeholderText: qsTr("Search /…")
-                    text: root.query
-                    color: Colours.palette.m3onSurface
-                    font: Tokens.font.body.small
-                    background: Rectangle {
-                        radius: 7
-                        color: Colours.palette.m3surfaceContainerLow
-                        border.width: searchInput.activeFocus ? 1 : 0
-                        border.color: Colours.palette.m3primary
+                    radius: 7
+                    color: Colours.palette.m3surfaceContainerLow
+                    border.width: searchText.activeFocus ? 1 : 0
+                    border.color: Colours.palette.m3primary
+                    MaterialIcon {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "search"
+                        color: Colours.palette.m3onSurfaceVariant
+                        fontStyle: Tokens.font.icon.small
                     }
-                    onTextEdited: root.query = text
+                    TextInput {
+                        id: searchText
+                        anchors.left: parent.left
+                        anchors.leftMargin: 31
+                        anchors.right: searchHint.left
+                        anchors.rightMargin: 5
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.topMargin: 4
+                        anchors.bottomMargin: 4
+                        text: root.query
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Colours.palette.m3onSurface
+                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
+                            weight: Tokens.font.body.small.weight })
+                        selectByMouse: true
+                        clip: true
+                        onTextEdited: root.query = text
+                    }
+                    StyledText {
+                        anchors.left: searchText.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !searchText.text
+                        text: qsTr("Search…")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: 13,
+                            weight: Tokens.font.body.small.weight })
+                    }
+                    StyledText {
+                        id: searchHint
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "/"
+                        color: Colours.palette.m3outline
+                        font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 10,
+                            weight: Tokens.font.label.small.weight })
+                    }
                 }
                 IconButton {
                     icon: "refresh"
@@ -219,6 +343,29 @@ Item {
                     id: lessonRow
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 5
+                    Rectangle {
+                        implicitWidth: indexLabel.implicitWidth + 18
+                        implicitHeight: 25
+                        radius: 6
+                        color: !root.selectedLessonId ? Colours.palette.m3primary
+                            : Colours.palette.m3surfaceContainerHigh
+                        StyledText {
+                            id: indexLabel
+                            anchors.centerIn: parent
+                            text: qsTr("Index")
+                            color: !root.selectedLessonId ? Colours.palette.m3onPrimary
+                                : Colours.palette.m3onSurfaceVariant
+                            font: Tokens.font.label.small
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.selectedLessonId = ""
+                                root.selectedSection = ""
+                            }
+                        }
+                    }
                     Repeater {
                         model: root.topicLessons
                         delegate: Rectangle {
@@ -240,7 +387,7 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.selectedLessonId = lessonPill.modelData.id
+                                onClicked: root.openLesson(lessonPill.modelData.id)
                             }
                         }
                     }
@@ -261,13 +408,145 @@ Item {
             anchors.bottom: parent.bottom
             visible: !!root.selectedLesson
             lessonId: root.selectedLessonId
+            targetHeading: root.selectedSection
             filePath: root.selectedLesson?.path || ""
             readOnly: root.selectedLesson?.read_only || false
             onLessonsChanged: root.run("list")
         }
+        Flickable {
+            id: topicIndex
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: lessonBar.bottom
+            anchors.bottom: parent.bottom
+            anchors.margins: 18
+            visible: !!root.selectedTopic && !root.selectedLesson
+            contentWidth: width
+            contentHeight: indexColumn.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Column {
+                id: indexColumn
+                width: topicIndex.width
+                spacing: 3
+                Row {
+                    spacing: 8
+                    height: 28
+                    MaterialIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "account_tree"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.small
+                    }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.selectedTopic
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.title.small
+                    }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("· %1 lessons").arg(root.topicLessons.length)
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.label.small
+                    }
+                }
+                Repeater {
+                    model: root.topicLessons
+                    delegate: Item {
+                        id: lessonBranch
+                        required property var modelData
+                        width: indexColumn.width
+                        implicitHeight: branchContent.implicitHeight
+                        Rectangle {
+                            x: 13
+                            width: 1
+                            height: parent.height
+                            color: Qt.alpha(Colours.palette.m3outlineVariant, 0.75)
+                        }
+                        Column {
+                            id: branchContent
+                            width: parent.width
+                            spacing: 0
+                            Rectangle {
+                                width: parent.width
+                                height: Math.max(32, lessonTitle.implicitHeight + 8)
+                                radius: Tokens.rounding.small
+                                color: "transparent"
+                                Rectangle {
+                                    x: 13
+                                    y: parent.height / 2
+                                    width: 13
+                                    height: 1
+                                    color: Colours.palette.m3outlineVariant
+                                }
+                                Rectangle {
+                                    x: 25
+                                    y: (parent.height - height) / 2
+                                    width: 7
+                                    height: 7
+                                    radius: 3.5
+                                    color: Colours.palette.m3primary
+                                }
+                                StyledText {
+                                    id: lessonTitle
+                                    x: 40
+                                    width: parent.width - 48
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: lessonBranch.modelData.subconcept
+                                    color: Colours.palette.m3onSurface
+                                    font: Tokens.font.label.medium
+                                    wrapMode: Text.Wrap
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.openLesson(lessonBranch.modelData.id)
+                                }
+                            }
+                            Repeater {
+                                model: lessonBranch.modelData.sections || []
+                                delegate: Rectangle {
+                                    id: sectionNode
+                                    required property var modelData
+                                    readonly property int indent: Math.min(2, Math.max(0, modelData.level - 2)) * 14
+                                    width: branchContent.width
+                                    height: Math.max(25, sectionLabel.implicitHeight + 4)
+                                    radius: Tokens.rounding.small
+                                    color: "transparent"
+                                    Rectangle {
+                                        x: 13
+                                        y: sectionNode.height / 2
+                                        width: 26 + sectionNode.indent
+                                        height: 1
+                                        color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+                                    }
+                                    StyledText {
+                                        id: sectionLabel
+                                        x: 45 + sectionNode.indent
+                                        width: parent.width - 52 - sectionNode.indent
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: sectionNode.modelData.title
+                                        color: Colours.palette.m3onSurfaceVariant
+                                        font: Tokens.font.body.small
+                                        wrapMode: Text.Wrap
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.openLesson(lessonBranch.modelData.id, sectionNode.modelData.title)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         StyledText {
             anchors.centerIn: parent
-            visible: !root.selectedLesson && !root.errorMessage
+            visible: !root.selectedTopic && !root.errorMessage
             text: qsTr("Generate a course or add Markdown lessons to docs/notes.")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
@@ -287,11 +566,11 @@ Item {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (searchInput.activeFocus || generateInput.activeFocus) root.forceActiveFocus()
+            if (searchText.activeFocus || generateText.activeFocus) root.forceActiveFocus()
             else root.closeRequested()
             event.accepted = true
-        } else if (event.key === Qt.Key_Slash && !searchInput.activeFocus && !generateInput.activeFocus) {
-            searchInput.forceActiveFocus()
+        } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !generateText.activeFocus) {
+            searchText.forceActiveFocus()
             event.accepted = true
         }
     }

@@ -115,23 +115,37 @@ Rectangle {
                 ctx.fillStyle = root.lineColor.toString()
                 ctx.lineWidth = 1.5
                 ctx.lineCap = "round"
-                for (const edge of root.diagram.edges || []) {
+                const edges = root.diagram.edges || []
+                for (const edge of edges) {
                     const source = root.findNode(edge.from)
                     const target = root.findNode(edge.to)
                     if (!source || !target) continue
+                    const outgoing = edges.filter(item => item.from === edge.from)
+                        .sort((a, b) => (root.findNode(a.to)?.y || 0) - (root.findNode(b.to)?.y || 0))
+                    const incoming = edges.filter(item => item.to === edge.to)
+                        .sort((a, b) => (root.findNode(a.from)?.y || 0) - (root.findNode(b.from)?.y || 0))
                     const x1 = source.x + root.nodeWidth
-                    const y1 = source.y + root.nodeHeight / 2
+                    const y1 = source.y + root.nodeHeight * (outgoing.indexOf(edge) + 1) / (outgoing.length + 1)
                     const x2 = target.x
-                    const y2 = target.y + root.nodeHeight / 2
-                    const angle = Math.atan2(y2 - y1, x2 - x1)
+                    const y2 = target.y + root.nodeHeight * (incoming.indexOf(edge) + 1) / (incoming.length + 1)
                     ctx.beginPath()
                     ctx.moveTo(x1, y1)
-                    ctx.lineTo(x2 - 4, y2)
+                    if (x2 > x1 + 12) {
+                        const bend = Math.max(12, (x2 - x1) * 0.42)
+                        ctx.bezierCurveTo(x1 + bend, y1, x2 - bend, y2, x2 - 4, y2)
+                    } else {
+                        const above = Math.max(4, Math.min(source.y, target.y) - 16)
+                        ctx.lineTo(x1 + 12, y1)
+                        ctx.lineTo(x1 + 12, above)
+                        ctx.lineTo(x2 - 12, above)
+                        ctx.lineTo(x2 - 12, y2)
+                        ctx.lineTo(x2 - 4, y2)
+                    }
                     ctx.stroke()
                     ctx.beginPath()
-                    ctx.moveTo(x2, y2)
-                    ctx.lineTo(x2 - 7 * Math.cos(angle - 0.5), y2 - 7 * Math.sin(angle - 0.5))
-                    ctx.lineTo(x2 - 7 * Math.cos(angle + 0.5), y2 - 7 * Math.sin(angle + 0.5))
+                    ctx.moveTo(x2 - 1, y2)
+                    ctx.lineTo(x2 - 8, y2 - 4)
+                    ctx.lineTo(x2 - 8, y2 + 4)
                     ctx.closePath()
                     ctx.fill()
                 }
