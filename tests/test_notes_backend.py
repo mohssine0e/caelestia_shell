@@ -37,6 +37,14 @@ class NotesBackendTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.db_path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.db_path.parent.stat().st_mode), 0o700)
 
+    def test_capture_retry_updates_same_note(self):
+        token = 'draft-session-1'
+        first = notes.create_note({'raw_content': 'kubectl get pods', 'client_token': token})['note']
+        updated = notes.create_note({'raw_content': 'kubectl get pods -A', 'client_token': token})['note']
+        self.assertEqual(first['id'], updated['id'])
+        self.assertEqual('kubectl get pods -A', updated['raw_content'])
+        self.assertEqual(1, len(notes.list_notes({})['notes']))
+
     def test_assistant_selection_preserves_exact_capture_and_origin(self):
         selected = "git rebase --interactive HEAD~3\nKeep this command exact."
         note = notes.create_note({"raw_content": selected, "origin": "assistant_selection"})["note"]

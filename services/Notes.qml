@@ -43,7 +43,6 @@ Singleton {
     property var _draftQueue: []
     property var _draftIds: ({})
     property string _createOutput: ""
-    property string _draftOutput: ""
     property string _listOutput: ""
     property string _mutationOutput: ""
     property string _organizeOutput: ""
@@ -292,8 +291,9 @@ Singleton {
             request.payload = { id: knownId, raw_content: request.payload.raw_content }
         }
         root._activeDraftRequest = request
-        root._draftOutput = ""
         draftProc.command = ["python3", root.backendPath, request.action]
+        draftProc.stdinEnabled = true
+        draftProc.responseHandled = false
         draftProc.running = true
     }
 
@@ -521,26 +521,46 @@ Singleton {
     Process {
         id: draftProc
 
+        property bool responseHandled: false
         stdinEnabled: true
-        onStarted: write(JSON.stringify(root._activeDraftRequest.payload || {}) + "\n")
-        stdout: SplitParser {
-            onRead: data => root._draftOutput += data
+        onStarted: {
+            write(JSON.stringify(root._activeDraftRequest.payload || {}) + "\n")
+            stdinEnabled = false
         }
-        onExited: exitCode => {
-            const request = root._activeDraftRequest
-            const result = root.parseResult(root._draftOutput)
-            root._draftOutput = ""
-            if (exitCode === 0 && result.success && result.note) {
-                const ids = Object.assign({}, root._draftIds)
-                ids[request.client_token] = result.note.id
-                root._draftIds = ids
-                root.draftSaved(result.note, request.client_token || "")
-                if (request.analyze === true) root.queueOrganization(result.note.id)
-                root.refresh()
-            } else {
-                const message = result.error || qsTr("The note could not be saved.")
-                root.draftSaveFailed(message, request.client_token || "")
+        stdout: StdioCollector {
+            onStreamFinished: {
+                draftExitFallback.stop()
+                const request = root._activeDraftRequest
+                const result = root.parseResult(text)
+                if (result.success && result.note) {
+                    const ids = Object.assign({}, root._draftIds)
+                    ids[request.client_token] = result.note.id
+                    root._draftIds = ids
+                    root.draftSaved(result.note, request.client_token || "")
+                    if (request.analyze === true) root.queueOrganization(result.note.id)
+                    root.refresh()
+                } else {
+                    const message = result.error || qsTr("The note could not be saved.")
+                    root.draftSaveFailed(message, request.client_token || "")
+                }
+                draftProc.responseHandled = true
+                if (!draftProc.running) Qt.callLater(() => root._startNextDraftSave())
             }
+        }
+        onExited: {
+            if (responseHandled) Qt.callLater(() => root._startNextDraftSave())
+            else draftExitFallback.restart()
+        }
+    }
+
+    Timer {
+        id: draftExitFallback
+        interval: 1000
+        onTriggered: {
+            if (draftProc.responseHandled) return
+            draftProc.responseHandled = true
+            root.draftSaveFailed(qsTr("The note backend ended without a response. Your draft is still available."),
+                root._activeDraftRequest.client_token || "")
             Qt.callLater(() => root._startNextDraftSave())
         }
     }
