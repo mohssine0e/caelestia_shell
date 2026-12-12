@@ -36,6 +36,19 @@ Rectangle {
     property bool canUndo: false
     property var pending: ({})
     readonly property bool busy: lessonWorker.running
+    property string selectionText: ""
+    property string selectionContext: ""
+    property var selectionEditor: null
+    property real selectionAnchorX: 0
+    property real selectionAnchorY: 0
+    property string selectionAction: ""
+    property string selectionState: "idle"
+    property string selectionOutput: ""
+    property string selectionError: ""
+    property string selectionRequestId: ""
+    property int selectionSerial: 0
+    property var _selectionPending: null
+    property var _selectionProcessPayload: ({})
 
     component HeaderAction: Item {
         id: action
@@ -102,6 +115,120 @@ Rectangle {
         lessonWorker.command = ["python3", Quickshell.shellPath("scripts/markdown_lessons.py"), action]
         lessonWorker.stdinEnabled = true
         lessonWorker.running = true
+    }
+
+    function updateSelection(editor): void {
+        const selected = String(editor.selectedText || "").replace(/\u2029/g, "\n").trim()
+        if (!selected) {
+            if (root.selectionEditor === editor) root.closeSelectionPopup()
+            return
+        }
+        const start = Math.max(0, editor.selectionStart - 180)
+        const end = Math.min(editor.length, editor.selectionEnd + 180)
+        const excerpt = String(editor.text || "").slice(start, end).replace(/\u2029/g, "\n")
+        const context = excerpt.slice(0, 500)
+        const rect = editor.positionToRectangle(editor.selectionEnd)
+        const anchor = editor.mapToItem(root, rect.x, rect.y + rect.height)
+        if (root.selectionText !== selected || root.selectionContext !== context) {
+            root.selectionSerial += 1
+            root.selectionRequestId = ""
+            root._selectionPending = null
+            if (notesSelectionProc.running) notesSelectionProc.running = false
+            root.selectionState = "idle"
+            root.selectionOutput = ""
+            root.selectionError = ""
+        }
+        root.selectionEditor = editor
+        root.selectionText = selected
+        root.selectionContext = context
+        root.selectionAnchorX = anchor.x
+        root.selectionAnchorY = anchor.y
+    }
+
+    function closeSelectionPopup(): void {
+        root.selectionSerial += 1
+        root.selectionRequestId = ""
+        root._selectionPending = null
+        if (notesSelectionProc.running) notesSelectionProc.running = false
+        root.selectionEditor = null
+        root.selectionText = ""
+        root.selectionContext = ""
+        root.selectionState = "idle"
+        root.selectionOutput = ""
+        root.selectionError = ""
+    }
+
+    function launchSelectionRequest(): void {
+        if (notesSelectionProc.running || !root._selectionPending) return
+        const request = root._selectionPending
+        root._selectionPending = null
+        root._selectionProcessPayload = request.payload
+        notesSelectionProc.requestId = request.payload.request_id
+        notesSelectionProc.command = ["python3", Quickshell.shellPath("scripts/assistant_api.py"), request.action, "--stdin-json"]
+        notesSelectionProc.running = true
+    }
+
+    function runSelectionAction(action: string): void {
+        if (!root.selectionText || !["explain", "translate", "examples"].includes(action)) return
+        if (root.selectionText.length > 4000) {
+            root.selectionAction = action
+            root.selectionError = qsTr("Select up to 4,000 characters for this action.")
+            root.selectionState = "failed"
+            return
+        }
+        root.selectionSerial += 1
+        root.selectionRequestId = "notes_selection_" + root.selectionSerial
+        root.selectionAction = action
+        root.selectionState = "waiting"
+        root.selectionOutput = ""
+        root.selectionError = ""
+        root._selectionPending = {
+            action: action,
+            payload: {
+                request_id: root.selectionRequestId,
+                selection_only: true,
+                text: root.selectionText,
+                selection_context: root.selectionContext
+            }
+        }
+        if (notesSelectionProc.running) notesSelectionProc.running = false
+        else root.launchSelectionRequest()
+    }
+
+    Process {
+        id: notesSelectionProc
+        property string requestId: ""
+        stdinEnabled: true
+        onStarted: write(JSON.stringify(root._selectionProcessPayload) + "\n")
+        stdout: SplitParser {
+            onRead: data => {
+                try {
+                    const message = JSON.parse(data.trim())
+                    if (!message.request_id || message.request_id !== root.selectionRequestId
+                            || message.request_id !== notesSelectionProc.requestId) return
+                    if (message.type === "chunk") {
+                        root.selectionOutput += String(message.text || "")
+                        root.selectionState = "streaming"
+                    } else if (message.type === "done") {
+                        root.selectionState = "done"
+                    } else if (message.type === "error") {
+                        root.selectionError = message.message || qsTr("Could not complete this action.")
+                        root.selectionState = "failed"
+                    }
+                } catch (e) { }
+            }
+        }
+        onExited: {
+            if (root._selectionPending) {
+                Qt.callLater(() => root.launchSelectionRequest())
+                return
+            }
+            if (notesSelectionProc.requestId === root.selectionRequestId
+                    && (root.selectionState === "waiting" || root.selectionState === "streaming")) {
+                root.selectionError = qsTr("The request ended unexpectedly.")
+                root.selectionState = "failed"
+            }
+        }
     }
 
     function finish(text): void {
@@ -713,6 +840,7 @@ Rectangle {
                                 color: Colours.palette.m3primary
                             }
                             TextEdit {
+                                id: bulletText
                                 width: parent.width - 12
                                 text: parent.modelData.text
                                 textFormat: TextEdit.MarkdownText
@@ -724,6 +852,7 @@ Rectangle {
                                 selectedTextColor: Colours.palette.m3onSurface
                                 font: Qt.font({ family: Tokens.font.body.medium.family, pixelSize: 15,
                                     weight: Tokens.font.body.medium.weight })
+                                onSelectedTextChanged: root.updateSelection(bulletText)
                             }
                         }
                     }
@@ -748,13 +877,20 @@ Rectangle {
                         pixelSize: 15,
                         weight: Tokens.font.body.medium.weight
                     })
+                    onSelectedTextChanged: if (selectedText.trim()) root.updateSelection(mdText)
                 }
 
-                StyledText {
+                TextEdit {
                     id: headingText
                     visible: blockDelegate.modelData.kind === "heading"
                     width: parent.width
                     text: blockDelegate.modelData.content || ""
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WordWrap
+                    textFormat: TextEdit.PlainText
+                    selectionColor: Qt.alpha(Colours.palette.m3primary, 0.35)
+                    selectedTextColor: Colours.palette.m3onSurface
                     color: blockDelegate.modelData.level === 2 ? Colours.palette.m3primary : Colours.palette.m3onSurface
                     font: Qt.font({
                         family: Tokens.font.title.small.family,
@@ -763,7 +899,7 @@ Rectangle {
                             : blockDelegate.modelData.level === 3 ? 14 : 13,
                         weight: Font.Medium
                     })
-                    wrapMode: Text.WordWrap
+                    onSelectedTextChanged: if (selectedText.trim()) root.updateSelection(headingText)
                 }
 
                 // Vector Diagram
@@ -880,6 +1016,7 @@ Rectangle {
                                     pixelSize: 13
                                 })
                                 wrapMode: TextEdit.NoWrap
+                                onSelectedTextChanged: if (selectedText.trim()) root.updateSelection(codeEdit)
                             }
                         }
                     }
@@ -909,6 +1046,149 @@ Rectangle {
                     border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
                 }
             }
+        }
+    }
+
+    Item {
+        id: selectionPopup
+        visible: root.selectionText.length > 0 && !root.editMode
+        z: 30
+        width: Math.min(420, root.width - 12)
+        height: selectionPopupColumn.implicitHeight
+        x: Math.max(6, Math.min(root.selectionAnchorX, root.width - width - 6))
+        y: {
+            const below = root.selectionAnchorY + 6
+            if (below + height <= root.height - 6) return below
+            return Math.max(6, Math.min(root.selectionAnchorY - height - 12, root.height - height - 6))
+        }
+
+        StyledRect {
+            anchors.fill: parent
+            radius: Tokens.rounding.medium
+            color: Colours.palette.m3surfaceContainerHigh
+            border.width: 1
+            border.color: Colours.palette.m3outlineVariant
+        }
+
+        ColumnLayout {
+            id: selectionPopupColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 4
+                spacing: 0
+
+                IconTextButton {
+                    type: IconTextButton.Text
+                    icon: "help_outline"
+                    text: qsTr("Explain")
+                    font: Tokens.font.label.small
+                    horizontalPadding: 4
+                    verticalPadding: 5
+                    onClicked: root.runSelectionAction("explain")
+                }
+                IconTextButton {
+                    type: IconTextButton.Text
+                    icon: "translate"
+                    text: qsTr("Translate")
+                    font: Tokens.font.label.small
+                    horizontalPadding: 4
+                    verticalPadding: 5
+                    onClicked: root.runSelectionAction("translate")
+                }
+                IconTextButton {
+                    type: IconTextButton.Text
+                    icon: "lightbulb_outline"
+                    text: qsTr("Examples")
+                    font: Tokens.font.label.small
+                    horizontalPadding: 4
+                    verticalPadding: 5
+                    onClicked: root.runSelectionAction("examples")
+                }
+                IconTextButton {
+                    type: IconTextButton.Text
+                    icon: "content_copy"
+                    text: qsTr("Copy")
+                    font: Tokens.font.label.small
+                    horizontalPadding: 4
+                    verticalPadding: 5
+                    onClicked: Quickshell.clipboardText = root.selectionText
+                }
+                Item { Layout.fillWidth: true }
+                IconButton {
+                    type: IconButton.Text
+                    icon: "close"
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    onClicked: root.closeSelectionPopup()
+                }
+            }
+
+            Rectangle {
+                visible: root.selectionState !== "idle"
+                Layout.fillWidth: true
+                height: 1
+                color: Colours.palette.m3outlineVariant
+            }
+
+            Item {
+                visible: root.selectionState !== "idle"
+                Layout.fillWidth: true
+                implicitHeight: 128
+
+                StyledText {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.leftMargin: 10
+                    anchors.topMargin: 7
+                    text: root.selectionState === "failed" ? qsTr("Action failed")
+                        : root.selectionAction === "translate" ? qsTr("Translation")
+                        : root.selectionAction === "examples" ? qsTr("Examples") : qsTr("Explanation")
+                    font: Tokens.font.label.small
+                    color: root.selectionState === "failed" ? Colours.palette.m3error : Colours.palette.m3primary
+                }
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.topMargin: 28
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    anchors.bottomMargin: 7
+                    contentWidth: width
+                    contentHeight: selectionResult.implicitHeight
+                    clip: true
+
+                    TextEdit {
+                        id: selectionResult
+                        width: parent.width
+                        readOnly: true
+                        selectByMouse: true
+                        cursorVisible: false
+                        textFormat: TextEdit.MarkdownText
+                        wrapMode: TextEdit.Wrap
+                        font: Tokens.font.body.small
+                        color: root.selectionState === "failed" ? Colours.palette.m3error : Colours.palette.m3onSurface
+                        text: root.selectionState === "failed" ? root.selectionError
+                            : root.selectionOutput.length > 0 ? root.selectionOutput
+                            : root.selectionState === "done" ? qsTr("No response received.") : qsTr("Thinking…")
+                    }
+                }
+            }
+        }
+    }
+
+    TapHandler {
+        enabled: selectionPopup.visible
+        onTapped: eventPoint => {
+            const position = eventPoint.position
+            const insidePopup = position.x >= selectionPopup.x
+                && position.x <= selectionPopup.x + selectionPopup.width
+                && position.y >= selectionPopup.y
+                && position.y <= selectionPopup.y + selectionPopup.height
+            if (!insidePopup) root.closeSelectionPopup()
         }
     }
 }

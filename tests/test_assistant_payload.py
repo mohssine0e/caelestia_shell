@@ -127,6 +127,22 @@ class PayloadTests(unittest.TestCase):
         self.assertNotIn("Active Window", json.dumps(body))
         self.assertEqual(events[-1]["context_used"], {})
 
+    def test_selection_examples_use_only_selected_text_and_nearby_excerpt(self):
+        events, body = self.run_main("examples", {
+            "request_id": "selection-examples-1", "selection_only": True,
+            "text": "idempotent", "selection_context": "The operation is idempotent.",
+            "thread": [{"role": "user", "content": "private chat history"}],
+            "context": "private saved context", "include_personal_context": True,
+        })
+        system = body["systemInstruction"]["parts"][0]["text"]
+        user = body["contents"][-1]["parts"][0]["text"]
+        self.assertEqual(system, assistant_api.SELECTION_PROMPTS["examples"])
+        self.assertIn("one or two short, concrete examples", system)
+        self.assertEqual(json.loads(user), {
+            "selected_text": "idempotent", "nearby_excerpt": "The operation is idempotent."})
+        self.assertNotIn("private", json.dumps(body))
+        self.assertEqual(events[-1]["context_used"], {})
+
     def test_groq_system_message_is_trusted_and_data_is_in_user_turn(self):
         self.provider = "groq"
         _, body = self.run_main("ask", {"custom_prompt": "Why does this file fail? QML error in my code",
