@@ -55,6 +55,33 @@ FocusScope {
     property var _selectionPending: null
     property var _selectionProcessPayload: ({})
 
+    function isArabicDominant(value): bool {
+        const text = String(value || "")
+        const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length
+        const latin = (text.match(/[A-Za-z]/g) || []).length
+        return arabic >= 5 && arabic > latin / 2
+    }
+
+    function rtlMarkdown(value): string {
+        const text = String(value || "")
+        if (!root.isArabicDominant(text)) return text
+        let inCodeFence = false
+        return text.split("\n").map(line => {
+            if (/^\s*(```|~~~)/.test(line)) {
+                inCodeFence = !inCodeFence
+                return line
+            }
+            if (inCodeFence || !/[\u0600-\u06FF]/.test(line)) return line
+            // The direction mark follows Markdown list/heading syntax so it stays parsed.
+            const parts = /^(\s*(?:(?:[-+*]|\d+[.)])\s+|#{1,6}\s+|>\s+)?)(.*)$/.exec(line)
+            return parts ? parts[1] + "\u200F" + parts[2] : line
+        }).join("\n")
+    }
+
+    function cleanDirectionMarks(value): string {
+        return String(value || "").replace(/\u200F/g, "")
+    }
+
     function closeSelectionPopup(): void {
         const editor = root.selectionEditor
         root.selectionEditor = null
@@ -77,7 +104,7 @@ FocusScope {
     }
 
     function showSelection(text, context, messageId, editor, x, y, lineHeight): void {
-        const selected = String(text || "").replace(/\u2029/g, "\n").trim()
+        const selected = root.cleanDirectionMarks(text).replace(/\u2029/g, "\n").trim()
         if (!selected) return
         if (root.selectionMessageId !== String(messageId) || root.selectionText !== selected) {
             root.selectionSerial += 1
@@ -92,7 +119,7 @@ FocusScope {
         }
         root.selectionText = selected
         root.selectionEditor = editor
-        root.selectionContext = String(context || "").slice(0, 500)
+        root.selectionContext = root.cleanDirectionMarks(context).slice(0, 500)
         root.selectionMessageId = String(messageId || "")
         root.selectionAnchorX = x
         root.selectionAnchorY = y
@@ -1505,6 +1532,8 @@ FocusScope {
                                     readonly property bool isLastItem: (index === chatList.count - 1)
                                     readonly property bool isCurrentStreaming: (isLastItem && Assistant.isGenerating)
                                     readonly property string displayText: (isLastItem && Assistant.resultText.length > 0) ? Assistant.resultText : (modelData.text || "")
+                                    readonly property bool isRtl: root.isArabicDominant(displayText)
+                                    readonly property string renderedText: isRtl ? root.rtlMarkdown(displayText) : displayText
 
                                     ColumnLayout {
                                         id: assistantMsgCol
@@ -1515,13 +1544,14 @@ FocusScope {
                                         TextEdit {
                                             id: msgTextEdit
                                             Layout.fillWidth: true
-                                            text: assistantMessageCard.displayText
+                                            text: assistantMessageCard.renderedText
                                             readOnly: true
                                             selectByMouse: true
                                             selectByKeyboard: true
                                             cursorVisible: false
                                             textFormat: TextEdit.MarkdownText
                                             wrapMode: TextEdit.Wrap
+                                            horizontalAlignment: assistantMessageCard.isRtl ? TextEdit.AlignRight : TextEdit.AlignLeft
                                             font: Tokens.font.body.small
                                             color: Colours.palette.m3onSurface
                                             selectionColor: Qt.alpha(Colours.palette.m3primary, 0.4)
@@ -1530,7 +1560,7 @@ FocusScope {
 
                                             onSelectedTextChanged: {
                                                 if (selectedText && selectedText.trim().length > 0) {
-                                                    root.activeSelectedText = selectedText.trim()
+                                                    root.activeSelectedText = root.cleanDirectionMarks(selectedText).trim()
                                                     selectionRevealTimer.restart()
                                                 } else {
                                                     selectionRevealTimer.stop()

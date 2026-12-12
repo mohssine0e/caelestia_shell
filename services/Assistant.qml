@@ -378,7 +378,7 @@ Singleton {
         if (!threadList || threadList.length === 0) return false
         const q = String(newQuestion || "").trim().toLowerCase()
         const words = q.match(/[a-z0-9_\-\.]+/g) || []
-        if (words.length <= 4) return false
+        if (words.length <= 2) return false
 
         const followupWords = [
             "it", "this", "that", "these", "those", "they", "them", "why", "how",
@@ -401,7 +401,8 @@ Singleton {
         const threadTokens = new Set((threadText.toLowerCase().match(/[a-z0-9_\-\.]{3,}/g) || []))
 
         const contentTokens = words.filter(w => w.length >= 3 && followupWords.indexOf(w) === -1)
-        if (contentTokens.length < 3) return false
+        const explicitNewSubject = /^(?:how to|what is|what does|tell me about|in [a-z0-9_\-]+\s)/.test(q)
+        if (contentTokens.length < (explicitNewSubject ? 2 : 3)) return false
 
         let overlap = 0
         for (let i = 0; i < contentTokens.length; i++) {
@@ -409,7 +410,7 @@ Singleton {
         }
 
         const ratio = overlap / contentTokens.length
-        return ratio < 0.12 && contentTokens.length >= 3
+        return ratio < 0.12
     }
 
     function clearThread(resetMessages) {
@@ -826,6 +827,7 @@ Singleton {
         root.currentThreadId = root.activeChatId
         root.messages = []
         root.thread = []
+        root.topicAnchor = ""
         root.selectedText = ""
         root.rawResultText = ""
         root.resultText = ""
@@ -850,17 +852,28 @@ Singleton {
         const msgs = (chat.messages || []).map(m => Object.assign({}, m))
         root.messages = msgs
 
-        // Reconstruct conversation thread context for the LLM follow-ups
+        // Restore only recent completed Ask turns from the latest topic.
         const threadList = []
-        for (let i = 0; i < msgs.length; i++) {
-            const m = msgs[i]
-            if (m.role === "user") {
-                threadList.push({ role: "user", content: m.text || "" })
-            } else if (m.role === "assistant") {
-                threadList.push({ role: "assistant", content: root.distillEssentials(m.text || "") })
+        let start = 0
+        for (let i = msgs.length - 1; i >= 0; i--) {
+            if (msgs[i].type === "topic_divider") {
+                start = i + 1
+                break
             }
         }
-        root.thread = threadList
+        root.topicAnchor = ""
+        for (let i = start; i < msgs.length; i++) {
+            const m = msgs[i]
+            if (m.role !== "user" || m.action !== "ask") continue
+            const reply = msgs[i + 1]
+            if (!reply || reply.role !== "assistant" || !reply.text || reply.action !== "ask") continue
+            const question = String(m.prompt || m.text || m.sourceText || "").trim()
+            if (!question) continue
+            if (!root.topicAnchor) root.topicAnchor = question.replace(/\s+/g, " ").slice(0, 350)
+            threadList.push({ role: "user", content: question })
+            threadList.push({ role: "assistant", content: root.distillEssentials(reply.text) })
+        }
+        root.thread = threadList.slice(-6)
 
         const lastAssistant = msgs.slice().reverse().find(m => m.role === "assistant")
         root.resultText = lastAssistant ? lastAssistant.text : ""
@@ -1338,19 +1351,9 @@ Singleton {
             topicShift = (root.inputMode === "auto" && root.thread.length > 0 && root.isTopicShift(customPrompt, root.thread, root.topicAnchor))
             mode = root.resolveMode(customPrompt)
             if (mode === "standalone") {
-                if (!root.activeChatId) {
-                    root.activeChatId = "t_" + Date.now().toString(36)
-                }
+                if (topicShift && retrySourceText === undefined) root.startNewChat()
+                else if (!root.activeChatId) root.activeChatId = "t_" + Date.now().toString(36)
                 newAnchor = (customPrompt || sourceText).trim().replace(/\s+/g, " ").slice(0, 350)
-                if (topicShift && retrySourceText === undefined) {
-                    const msgs = (root.messages || []).slice()
-                    msgs.push({
-                        id: "shift_" + Date.now(),
-                        type: "topic_divider",
-                        text: qsTr("New Context")
-                    })
-                    root.messages = msgs
-                }
             } else if (!root.topicAnchor || root.thread.length === 0) {
                 if (sourceText.trim().length > 0) {
                     const raw = sourceText.trim().replace(/\s+/g, " ")
@@ -1371,7 +1374,7 @@ Singleton {
             id: "u_" + Date.now(),
             role: "user",
             action: action,
-            text: customPrompt ? customPrompt : (action && action !== "ask" ? (action.toUpperCase() + ": " + promptSnippet) : promptSnippet),
+            text: customPrompt ? customPrompt : promptSnippet,
             sourceText: sourceText,
             prompt: customPrompt,
             timestamp: nowStr
@@ -1411,7 +1414,8 @@ Singleton {
 
         const scriptPath = Quickshell.env("HOME") + "/.config/quickshell/caelestia/scripts/assistant_api.py"
         const queryForContext = (action === "ask") ? (customPrompt || sourceText) : sourceText
-        const memContext = root.personalContextEnabled ? Memory.getPromptInjection(queryForContext) : ""
+        const needsMemoryContext = root.personalContextEnabled && !["translate", "tldr", "rephrase", "examples"].includes(action)
+        const memContext = needsMemoryContext ? Memory.getPromptInjection(queryForContext) : ""
         apiProc.command = ["python3", "-u", scriptPath, action, "--stdin-json"]
         root._pendingApiInput = {
             request_id: requestId,
