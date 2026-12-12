@@ -1,5 +1,0 @@
-{
-  "id": "spring-boot",
-  "title": "Spring Boot",
-  "lessons": ["01-container-and-di.md", "02-web-request-lifecycle.md", "03-data-transactions-security.md"]
-}

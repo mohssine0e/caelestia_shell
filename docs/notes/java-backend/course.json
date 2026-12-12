@@ -1,5 +1,0 @@
-{
-  "id": "java-backend",
-  "title": "Java Backend",
-  "lessons": ["01-jvm-runtime.md", "02-http-service-design.md", "03-data-concurrency-testing.md"]
-}

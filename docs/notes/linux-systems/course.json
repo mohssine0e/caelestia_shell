@@ -1,5 +1,0 @@
-{
-  "id": "linux-systems",
-  "title": "Linux Systems",
-  "lessons": ["01-processes-services.md", "02-files-permissions.md", "03-networking.md"]
-}

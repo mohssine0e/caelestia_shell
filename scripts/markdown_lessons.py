@@ -18,7 +18,8 @@ from typing import Any
 
 import notes_backend
 
-ROOT = Path(os.environ.get('CAELESTIA_LESSONS_DIR', Path(__file__).resolve().parents[1] / 'docs' / 'notes')).resolve()
+ROOT = Path(os.environ.get('CAELESTIA_LESSONS_DIR',
+    Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'lessons')).resolve()
 LOCAL_ROOT = Path(os.environ.get('CAELESTIA_LOCAL_LESSONS_DIR',
     Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'markdown')).resolve()
 STATE = Path(os.environ.get('CAELESTIA_LESSONS_STATE',
@@ -42,14 +43,22 @@ def digest(text: str) -> str:
 
 
 def atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private = (path == STATE or ROOT == path or ROOT in path.parents
+               or LOCAL_ROOT == path or LOCAL_ROOT in path.parents)
+    path.parent.mkdir(mode=0o700 if private else 0o755, parents=True, exist_ok=True)
+    if ROOT == path or ROOT in path.parents:
+        directory = path.parent
+        while directory == ROOT or ROOT in directory.parents:
+            os.chmod(directory, 0o700)
+            if directory == ROOT:
+                break
+            directory = directory.parent
     fd, temporary = tempfile.mkstemp(prefix=path.name + '.', dir=path.parent)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        private = path == STATE or LOCAL_ROOT == path or LOCAL_ROOT in path.parents
         os.chmod(temporary, 0o600 if private else (path.stat().st_mode & 0o777 if path.exists() else 0o644))
         os.replace(temporary, path)
     finally:
