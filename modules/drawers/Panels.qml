@@ -169,12 +169,35 @@ Item {
         anchors.bottom: parent.bottom
     }
 
-    BarPopouts.MediaPopoutWrapper {
+    Item {
         id: mediaPopout
-
-        screenState: root.screenState
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: 12
+
+        readonly property real offsetScale: root.screenState.mediaPopout ? 0 : 1
+        implicitWidth: 390
+        implicitHeight: 286
+        opacity: 1 - offsetScale
+        visible: opacity > 0
+        transform: Translate { y: mediaPopout.offsetScale * (mediaPopout.implicitHeight + 24) }
+
+        Behavior on opacity {
+            Anim {}
+        }
+
+        StyledRect {
+            anchors.fill: parent
+            radius: Tokens.rounding.extraLarge
+            color: Colours.palette.m3surfaceContainer
+
+            BarPopouts.MediaPopout {
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.small
+                popouts: root.popouts
+                screenState: root.screenState
+            }
+        }
     }
 }
