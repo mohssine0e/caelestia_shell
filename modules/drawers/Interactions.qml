@@ -79,6 +79,8 @@ CustomMouseArea {
             if (!utilitiesShortcutActive)
                 screenState.utilities = false;
 
+            screenState.mediaPopout = false;
+
             if (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) {
                 popouts.hasCurrent = false;
                 bar.closeTray();
@@ -248,6 +250,16 @@ CustomMouseArea {
             popouts.hasCurrent = false;
             bar.closeTray();
         }
+
+        if (!screenState.mediaPopout || y < height - 24)
+            screenState.mediaPopout = false
+
+        // Show the compact media popout from the bottom edge, outside launcher/utilities areas.
+        const showMediaPopout = y > height - 24
+            && x > width * 0.25 && x < width * 0.75
+            && !inBottomPanel(panels.launcher, x, y)
+            && !inBottomPanel(panels.utilities, x, y, true)
+        screenState.mediaPopout = showMediaPopout
     }
 
     // Monitor individual visibility changes

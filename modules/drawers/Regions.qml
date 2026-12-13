@@ -78,6 +78,12 @@ Region {
         height: panel.height * (1 - root.panels.tasks.offsetScale) + root.borderThickness
     } 
 
+    R {
+        panel: root.panels.mediaPopout
+        y: root.win.height - height
+        height: panel.height * (1 - panel.offsetScale)
+    }
+
     component R: Region {
         required property Item panel
 

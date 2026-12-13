@@ -29,4 +29,7 @@ PersistentProperties {
     property bool lyricsOverlayEnabled: true
     property bool dancingNotesEnabled: true
     property bool verticalVisualiserEnabled: true
+
+    // Media popout state
+    property bool mediaPopout: false
 }
