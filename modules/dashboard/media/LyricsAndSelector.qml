@@ -15,10 +15,8 @@ Item {
 
     required property ScreenState screenState
 
-    property bool showVisualizer: true
-
     implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
-    implicitHeight: mainCol.implicitHeight + Tokens.padding.medium * 2
+    implicitHeight: mainCol.implicitHeight + Tokens.padding.small * 2
     Layout.fillHeight: true
 
     StyledRect {
@@ -33,10 +31,10 @@ Item {
             id: mainCol
 
             anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
+            anchors.margins: Tokens.padding.small
             spacing: Tokens.spacing.small
 
-            // Row 1: "Lyrics Sync" + Player Selector (Brave) + More button
+            // Row 1: "Media From" + Player Selector (Brave)
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
@@ -49,7 +47,7 @@ Item {
                 }
 
                 StyledText {
-                    text: Tr.tr("Lyrics Sync")
+                    text: Tr.tr("Media From")
                     font: Tokens.font.label.medium
                     color: Colours.palette.m3onSurface
                 }
@@ -86,13 +84,13 @@ Item {
             }
 
             // Divider
-            // Rectangle {
-            //     Layout.fillWidth: true
-            //     height: 1
-            //     color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
-            // }
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
+            }
 
-            // Row 2: Equal-width Split Toggle Pills (Visualizer | Lyrics)
+            // Row 2: Equal-width Split Toggle Pills (Lyrics | Visuals)
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
@@ -132,6 +130,7 @@ Item {
                         }
                     }
                 }
+
                 // Card 2: Show Visualizer
                 StyledRect {
                     Layout.fillWidth: true
@@ -161,12 +160,11 @@ Item {
                         StyledSwitch {
                             id: visSwitch
 
-                            checked: root.showVisualizer
-                            onToggled: root.showVisualizer = checked
+                            checked: root.screenState.musicVisualizerEnabled ?? true
+                            onToggled: root.screenState.musicVisualizerEnabled = checked
                         }
                     }
                 }
-
             }
 
             // Divider
@@ -196,31 +194,30 @@ Item {
                     icon: "restart_alt"
                     implicitWidth: 26
                     implicitHeight: 26
-                    enabled: LyricsSource.offset !== 0
+                    enabled: Math.round(LyricsSource.offset * 1000) !== 0
                     onClicked: LyricsSource.resetOffset()
                 }
             }
 
             // Centered Offset Readout Pill (0 ms)
             StyledRect {
+                readonly property int offsetMs: Math.round(LyricsSource.offset * 1000)
+
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: badgeText.implicitWidth + Tokens.padding.medium * 2
                 implicitHeight: 24
                 radius: Tokens.rounding.small
-                color: LyricsSource.offset !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.15) : Colours.tPalette.m3surfaceContainerHigh
+                color: offsetMs !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.15) : Colours.tPalette.m3surfaceContainerHigh
                 border.width: 1
-                border.color: LyricsSource.offset !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.4) : Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
+                border.color: offsetMs !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.4) : Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
 
                 StyledText {
                     id: badgeText
 
                     anchors.centerIn: parent
-                    text: {
-                        const ms = Math.round(LyricsSource.offset * 1000);
-                        return (ms > 0 ? "+" : "") + ms + " ms";
-                    }
+                    text: (parent.offsetMs > 0 ? "+" : "") + parent.offsetMs + " ms"
                     font: Tokens.font.label.small
-                    color: LyricsSource.offset !== 0 ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                    color: parent.offsetMs !== 0 ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
                 }
             }
 
@@ -235,7 +232,11 @@ Item {
                     icon: "remove"
                     implicitWidth: 26
                     implicitHeight: 26
-                    onClicked: LyricsSource.nudgeOffset(-0.05)
+                    enabled: LyricsSource.offset > -1.0
+                    onClicked: {
+                        const target = Math.max(-1.0, Math.round((LyricsSource.offset - 0.05) * 20) / 20);
+                        LyricsSource.nudgeOffset(target - LyricsSource.offset);
+                    }
                 }
 
                 Item {
@@ -313,11 +314,14 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
 
-                        function applyFromX(posX) {
-                            const norm = Math.max(0.0, Math.min(1.0, posX / sliderTrack.width));
+                        function applyFromX(posX): void {
+                            const usable = Math.max(1, sliderTrack.width - handle.width);
+                            const norm = Math.max(0.0, Math.min(1.0, (posX - handle.width / 2) / usable));
                             const rawSeconds = norm * 2.0 - 1.0;
-                            const snappedSeconds = Math.round(rawSeconds / 0.05) * 0.05;
-                            LyricsSource.nudgeOffset(snappedSeconds - LyricsSource.offset);
+                            const snappedSeconds = Math.round(rawSeconds * 20) / 20;
+                            const delta = snappedSeconds - LyricsSource.offset;
+                            if (Math.abs(delta) >= 0.001)
+                                LyricsSource.nudgeOffset(delta);
                         }
 
                         onPressed: mouse => applyFromX(mouse.x)
@@ -333,11 +337,15 @@ Item {
                     icon: "add"
                     implicitWidth: 26
                     implicitHeight: 26
-                    onClicked: LyricsSource.nudgeOffset(0.05)
+                    enabled: LyricsSource.offset < 1.0
+                    onClicked: {
+                        const target = Math.min(1.0, Math.round((LyricsSource.offset + 0.05) * 20) / 20);
+                        LyricsSource.nudgeOffset(target - LyricsSource.offset);
+                    }
                 }
             }
 
-            // Benchmark Labels Below Track (-50 ms ... 0 ms ... +50 ms)
+            // Benchmark Labels Below Track (-1s ... 0 ... +1s)
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
@@ -345,7 +353,7 @@ Item {
                 Layout.rightMargin: 32
 
                 StyledText {
-                    text: "-50 ms"
+                    text: "-1s"
                     font: Tokens.font.label.small
                     color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }
@@ -365,7 +373,7 @@ Item {
                 }
 
                 StyledText {
-                    text: "0 ms"
+                    text: "0"
                     font: Tokens.font.label.small
                     color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.7)
                 }
@@ -385,7 +393,7 @@ Item {
                 }
 
                 StyledText {
-                    text: "+50 ms"
+                    text: "+1s"
                     font: Tokens.font.label.small
                     color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }

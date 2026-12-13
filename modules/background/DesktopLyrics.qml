@@ -24,10 +24,11 @@ Item {
     readonly property var player: LyricsSource.player
     readonly property var screenState: ShellState.forScreen(root.screen)
     readonly property bool lyricsOverlayEnabled: root.screenState?.lyricsOverlayEnabled ?? true
+    readonly property bool musicVisualizerEnabled: root.screenState?.musicVisualizerEnabled ?? true
     readonly property string playback: LyricsSource.playback
     readonly property string status: LyricsSource.status
 
-    // Same rule as before: a tiled or fullscreen window on this monitor covers the desktop.
+    // A tiled or fullscreen window on this monitor covers the desktop.
     readonly property bool covered: {
         const mon = root.screen ? Hypr.monitorFor(root.screen) : null;
         if (!mon || !mon.activeWorkspace || !mon.activeWorkspace.toplevels)
@@ -56,7 +57,8 @@ Item {
         "lines": LyricsSource.lines,
         "index": root.currentIndex
     })
-    readonly property bool shown: root.overlay.visible && root.lyricsOverlayEnabled
+    readonly property bool lyricsShown: root.overlay.visible && root.lyricsOverlayEnabled
+    readonly property bool visualiserShown: root.overlay.visualiserVisible && root.musicVisualizerEnabled
     readonly property string mode: root.overlay.mode
 
     // Lyrics conveyor strings:
@@ -172,7 +174,7 @@ Item {
         root.currentIndex = newIdx;
 
         if (root.mode === "lyrics" || root.mode === "notes") {
-            if (newIdx === oldIdx + 1 && root.shown) {
+            if (newIdx === oldIdx + 1 && root.lyricsShown) {
                 root.startRoll(oldIdx, newIdx);
             } else {
                 root.syncImmediate();
@@ -231,7 +233,11 @@ Item {
         root.refresh();
     }
 
-    onLyricsOverlayEnabledChanged: root.refresh()
+    onLyricsOverlayEnabledChanged: {
+        if (root.lyricsOverlayEnabled)
+            root.syncImmediate();
+        root.refresh();
+    }
 
     onStatusChanged: {
         if (root.status === "loading") {
@@ -275,7 +281,7 @@ Item {
         root.refresh();
     }
 
-    opacity: root.shown ? 1 : 0
+    opacity: root.lyricsShown ? 1 : 0
     visible: opacity > 0
 
     Behavior on opacity {
@@ -400,7 +406,7 @@ Item {
             y: Math.round(root.yCenter - height / 2)
             opacity: root.mode === "notes" ? 1 : 0
             visible: opacity > 0
-            running: root.mode === "notes" && root.shown && root.playback === "playing"
+            running: root.mode === "notes" && root.lyricsShown && root.playback === "playing"
             noteColor: Colours.palette.m3primary
             noteSize: 22
 

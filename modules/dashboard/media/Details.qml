@@ -13,6 +13,20 @@ ColumnLayout {
 
     readonly property bool hasUnknownLength: (Players.active?.length ?? 0) > 2147483647
 
+    function cleanTitle(raw: string): string {
+        if (!raw)
+            return Tr.tr("No media");
+        return raw
+            .replace(/\s*[\(\[](Official\s*(Music\s*)?Video|Official\s*Audio|Lyrics?|HD|4K|8K)[\)\]]/gi, "")
+            .trim();
+    }
+
+    function cleanArtist(raw: string): string {
+        if (!raw)
+            return Tr.tr("Unknown artist");
+        return raw.replace(/\s*-\s*Topic$/i, "").trim();
+    }
+
     function lengthStr(length: int): string {
         if (length < 0)
             return "-1:-1";
@@ -36,17 +50,22 @@ ColumnLayout {
         onTriggered: Players.active?.positionChanged()
     }
 
-    StyledText {
-        Layout.fillWidth: true
-        text: Players.active?.trackTitle ?? ""
-        font: Tokens.font.title.large
-        elide: Text.ElideRight
-        animate: true
+    Item {
+        Layout.fillHeight: true
     }
 
     StyledText {
         Layout.fillWidth: true
-        text: Players.active?.trackArtist || Tr.tr("Unknown artist")
+        text: root.cleanTitle(Players.active?.trackTitle ?? "")
+        font: Tokens.font.title.large
+        wrapMode: Text.WordWrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        text: root.cleanArtist(Players.active?.trackArtist ?? "")
         color: Colours.palette.m3onSurfaceVariant
         font: Tokens.font.title.medium
         elide: Text.ElideRight
@@ -55,15 +74,19 @@ ColumnLayout {
 
     StyledText {
         Layout.fillWidth: true
-        text: Players.active?.trackAlbum || Tr.tr("Unknown album")
+        text: Players.active?.trackAlbum ?? ""
         color: Colours.palette.m3secondary
-        font: Tokens.font.title.medium
+        font: Tokens.font.body.large
         elide: Text.ElideRight
         animate: true
+        visible: text !== "" && text.toLowerCase() !== "unknown album"
+    }
+
+    Item {
+        Layout.fillHeight: true
     }
 
     RowLayout {
-        Layout.topMargin: Tokens.spacing.extraLargeIncreased
         Layout.fillWidth: true
         spacing: Tokens.spacing.small
 
@@ -119,7 +142,7 @@ ColumnLayout {
     }
 
     ButtonRow {
-        Layout.topMargin: Tokens.spacing.largeIncreased
+        Layout.topMargin: Tokens.spacing.medium
         Layout.fillWidth: true
         spacing: Tokens.spacing.extraSmall
 
@@ -191,5 +214,9 @@ ColumnLayout {
             }
             implicitWidth: Math.round(implicitHeight * 0.9)
         }
+    }
+
+    Item {
+        Layout.fillHeight: true
     }
 }

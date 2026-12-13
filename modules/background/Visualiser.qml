@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Caelestia
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Services
@@ -15,9 +16,11 @@ Item {
     required property ShellScreen screen
     required property Item wallpaper
 
+    readonly property var screenState: ShellState.forScreen(root.screen)
+    readonly property bool musicVisualizerEnabled: root.screenState?.musicVisualizerEnabled ?? true
     readonly property bool hasToplevels: !(Hypr.monitorFor(screen)?.activeWorkspace?.toplevels?.values.every(t => t.lastIpcObject?.floating) ?? true)
     readonly property bool isMusicPlaying: Players.active ? Players.active.isPlaying : false
-    readonly property bool shouldBeActive: Config.background.visualiser.enabled && (!Config.background.visualiser.autoHide || !root.hasToplevels) && root.isMusicPlaying
+    readonly property bool shouldBeActive: Config.background.visualiser.enabled && root.musicVisualizerEnabled && (!Config.background.visualiser.autoHide || !root.hasToplevels) && root.isMusicPlaying
     property real offset: shouldBeActive ? 0 : screen.height * 0.2
 
     opacity: shouldBeActive ? 1 : 0
@@ -69,7 +72,6 @@ Item {
                     rounding: Tokens.rounding.medium * Config.background.visualiser.rounding
                     spacing: 3 * Config.background.visualiser.spacing
                     animationDuration: Tokens.anim.durations.normal
-
                 }
 
                 FrameAnimation {

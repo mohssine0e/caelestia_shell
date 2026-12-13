@@ -96,7 +96,7 @@ Singleton {
 
     // Seconds; positive delays the lyrics. Saved per track by the C++ service.
     readonly property real offset: Lyrics.offset
-    readonly property real offsetStep: 0.25
+    readonly property real offsetStep: 0.05
     readonly property real timingScale: BetterLyrics.timingScale
     readonly property real timingScaleStep: 0.01
 

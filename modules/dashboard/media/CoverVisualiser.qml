@@ -16,8 +16,11 @@ Item {
 
     readonly property real centerX: width / 2
     readonly property real centerY: height / 2
-    readonly property real spacing: Tokens.spacing.medium
-    readonly property real maxMagnitude: (implicitWidth - cover.implicitWidth) / 2 - spacing
+    readonly property real spacing: Tokens.spacing.smaller
+    readonly property real maxMagnitude: 34
+    property bool showBars: true
+    implicitWidth: cover.implicitWidth + (spacing + maxMagnitude) * 2
+    implicitHeight: cover.implicitHeight + (spacing + maxMagnitude) * 2
 
     ServiceRef {
         service: Audio.cava
@@ -28,6 +31,12 @@ Item {
         asynchronous: true
         preferredRendererType: Shape.CurveRenderer
         data: bars.instances
+        opacity: root.showBars ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            CAnim {}
+        }
     }
 
     Variants {
@@ -41,12 +50,13 @@ Item {
             id: bar
 
             required property int modelData
-            readonly property real value: Math.max(1e-2, Math.min(1, Audio.cava.values[modelData]))
+            // Baseline 0.12 keeps bars visibly longer even at low volume
+            readonly property real value: Math.max(0.12, Math.min(1, Audio.cava.values[modelData]))
 
             readonly property real angle: modelData * 2 * Math.PI / GlobalConfig.services.visualiserBars
             readonly property real dist: shapeEdgeDist + value * root.maxMagnitude
             readonly property real shapeEdgeDist: {
-                CUtils.dependency(cover.shape.rotation); // Update when shape rotation changes
+                CUtils.dependency(cover.shape.rotation);
                 const sDist = cover.shape.distanceAtAngle(modelData * 360 / GlobalConfig.services.visualiserBars + 90);
                 return sDist + root.spacing + strokeWidth / 2;
             }
@@ -54,8 +64,8 @@ Item {
             readonly property real sin: Math.sin(angle)
 
             asynchronous: true
-            capStyle: root.Tokens.rounding.scale === 0 ? ShapePath.SquareCap : ShapePath.RoundCap
-            strokeWidth: 360 / GlobalConfig.services.visualiserBars - root.Tokens.spacing.small / 4
+            capStyle: Tokens.rounding.scale === 0 ? ShapePath.SquareCap : ShapePath.RoundCap
+            strokeWidth: Math.max(2.5, 320 / GlobalConfig.services.visualiserBars - Tokens.spacing.small / 4)
             strokeColor: Colours.palette.m3primary
 
             startX: root.centerX + shapeEdgeDist * cos
@@ -77,7 +87,7 @@ Item {
 
         anchors.centerIn: parent
         shape.shape: MaterialShape.Cookie9Sided
-        implicitWidth: Tokens.sizes.dashboard.mediaCoverArtSize
-        implicitHeight: Tokens.sizes.dashboard.mediaCoverArtSize
+        implicitWidth: Math.round(Tokens.sizes.dashboard.mediaCoverArtSize * 0.85)
+        implicitHeight: Math.round(Tokens.sizes.dashboard.mediaCoverArtSize * 0.85)
     }
 }

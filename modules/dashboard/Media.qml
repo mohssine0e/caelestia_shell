@@ -22,11 +22,12 @@ Item {
     RowLayout {
         anchors.fill: parent
         anchors.margins: Tokens.padding.large
-        spacing: Tokens.spacing.extraLarge
+        spacing: Tokens.spacing.medium
 
         CoverVisualiser {
             Layout.fillHeight: true
-            implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
+            Layout.preferredWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
         }
 
         Item {
@@ -139,6 +140,7 @@ Item {
         }
 
         LyricsAndSelector {
+            id:lyricsPanel
             screenState: root.screenState
             Layout.fillHeight: true
             Layout.preferredWidth: Tokens.sizes.dashboard.mediaSectionWidth
