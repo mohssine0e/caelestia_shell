@@ -14,11 +14,13 @@ import qs.services
 Item {
     id: root
 
-    required property PopoutState popouts
     readonly property MprisPlayer player: Players.active
 
     implicitWidth: 390
     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
+
+    property var popouts: null
+    property var screenState: null
 
     Timer {
         running: root.player?.isPlaying ?? false
@@ -311,8 +313,6 @@ Item {
             }
         }
     }
-
-    property ScreenState screenState: null
 
     function formatTime(seconds: real): string {
         const value = Math.max(0, Math.floor(seconds || 0))
