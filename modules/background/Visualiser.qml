@@ -17,10 +17,8 @@ Item {
 
     readonly property bool hasToplevels: !(Hypr.monitorFor(screen)?.activeWorkspace?.toplevels?.values.every(t => t.lastIpcObject?.floating) ?? true)
     readonly property bool isMusicPlaying: Players.active ? Players.active.isPlaying : false
-    readonly property bool shouldBeActive: root.verticalVisualiserEnabled && (!Config.background.visualiser.autoHide || !root.hasToplevels) && root.isMusicPlaying
+    readonly property bool shouldBeActive: Config.background.visualiser.enabled && (!Config.background.visualiser.autoHide || !root.hasToplevels) && root.isMusicPlaying
     property real offset: shouldBeActive ? 0 : screen.height * 0.2
-
-    readonly property bool verticalVisualiserEnabled: ShellState.forScreen(root.screen)?.verticalVisualiserEnabled ?? Config.background.visualiser.enabled
 
     opacity: shouldBeActive ? 1 : 0
 

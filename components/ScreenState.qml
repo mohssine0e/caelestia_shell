@@ -27,6 +27,4 @@ PersistentProperties {
     property date dashboardDate: new Date()
     property bool dashboardNeedsFocus: false
     property bool lyricsOverlayEnabled: true
-    property bool dancingNotesEnabled: true
-    property bool verticalVisualiserEnabled: true
 }

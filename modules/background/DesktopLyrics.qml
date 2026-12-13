@@ -24,7 +24,6 @@ Item {
     readonly property var player: LyricsSource.player
     readonly property var screenState: ShellState.forScreen(root.screen)
     readonly property bool lyricsOverlayEnabled: root.screenState?.lyricsOverlayEnabled ?? true
-    readonly property bool dancingNotesEnabled: root.screenState?.dancingNotesEnabled ?? true
     readonly property string playback: LyricsSource.playback
     readonly property string status: LyricsSource.status
 
@@ -57,8 +56,7 @@ Item {
         "lines": LyricsSource.lines,
         "index": root.currentIndex
     })
-    readonly property bool shown: root.overlay.visible
-        && (root.lyricsOverlayEnabled || (root.dancingNotesEnabled && root.mode === "notes"))
+    readonly property bool shown: root.overlay.visible && root.lyricsOverlayEnabled
     readonly property string mode: root.overlay.mode
 
     // Lyrics conveyor strings:
@@ -139,14 +137,6 @@ Item {
             root.textNext = "";
             root.textIn = "";
             return;
-        }
-
-        if (root.mode === "lyrics" && !root.lyricsOverlayEnabled) {
-            root.textPrev = ""
-            root.textCurr = ""
-            root.textNext = ""
-            root.textIn = ""
-            return
         }
 
         const r = LyricsSource.rowsForIndex(root.currentIndex);
@@ -241,15 +231,7 @@ Item {
         root.refresh();
     }
 
-    onLyricsOverlayEnabledChanged: {
-        root.syncImmediate()
-        root.refresh()
-    }
-
-    onDancingNotesEnabledChanged: {
-        root.syncImmediate()
-        root.refresh()
-    }
+    onLyricsOverlayEnabledChanged: root.refresh()
 
     onStatusChanged: {
         if (root.status === "loading") {
@@ -416,9 +398,9 @@ Item {
         DancingNotes {
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.round(root.yCenter - height / 2)
-            opacity: root.mode === "notes" && root.dancingNotesEnabled ? 1 : 0
+            opacity: root.mode === "notes" ? 1 : 0
             visible: opacity > 0
-            running: root.mode === "notes" && root.dancingNotesEnabled && root.shown && root.playback === "playing"
+            running: root.mode === "notes" && root.shown && root.playback === "playing"
             noteColor: Colours.palette.m3primary
             noteSize: 22
 

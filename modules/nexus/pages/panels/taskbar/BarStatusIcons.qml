@@ -15,8 +15,7 @@ PageBase {
             microphone: Tr.tr("Microphone"),
             network: Tr.tr("Network"),
             bluetooth: Tr.tr("Bluetooth"),
-            battery: Tr.tr("Battery"),
-            media: Tr.tr("Media player")
+            battery: Tr.tr("Battery")
         })
 
     title: Tr.tr("Status icons")

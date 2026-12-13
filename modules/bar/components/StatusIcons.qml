@@ -195,21 +195,6 @@ StyledRect {
                         }
                     }
                 }
-                DelegateChoice {
-                    roleValue: "media"
-                    delegate: EntryWrapper {
-                        margin: Tokens.spacing.extraSmall / 2
-                        name: "media"
-
-                        MaterialIcon {
-                            animate: true
-                            text: Players.active?.isPlaying ? "music_note" : "music_note"
-                            color: Players.active?.isPlaying ? Colours.palette.m3primary : root.colour
-                            fontStyle: Tokens.font.icon.medium
-                            fill: Players.active?.isPlaying ? 1 : 0
-                        }
-                    }
-                }
             }
         }
     }
