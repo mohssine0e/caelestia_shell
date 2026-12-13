@@ -37,7 +37,6 @@ Item {
     readonly property alias toasts: toasts
     readonly property alias sidebar: sidebar
     readonly property alias tasks: tasks
-    readonly property alias mediaPopout: mediaPopout
 
 
 
@@ -167,37 +166,5 @@ Item {
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-    }
-
-    Item {
-        id: mediaPopout
-
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 12
-
-        readonly property real offsetScale: root.screenState.mediaPopout ? 0 : 1
-        implicitWidth: 390
-        implicitHeight: 286
-        opacity: 1 - offsetScale
-        visible: opacity > 0
-        transform: Translate { y: mediaPopout.offsetScale * (mediaPopout.implicitHeight + 24) }
-
-        Behavior on opacity {
-            Anim {}
-        }
-
-        StyledRect {
-            anchors.fill: parent
-            radius: Tokens.rounding.extraLarge
-            color: Colours.palette.m3surfaceContainer
-
-            BarPopouts.MediaPopout {
-                anchors.fill: parent
-                anchors.margins: Tokens.padding.small
-                popouts: root.popouts
-                screenState: root.screenState
-            }
-        }
     }
 }

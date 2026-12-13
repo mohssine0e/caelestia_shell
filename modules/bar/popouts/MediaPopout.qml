@@ -104,12 +104,7 @@ Item {
                 icon: "close"
                 implicitWidth: 28
                 implicitHeight: 28
-                onClicked: {
-                    if (root.screenState)
-                        root.screenState.mediaPopout = false
-                    else
-                        root.popouts.hasCurrent = false
-                }
+                onClicked: root.popouts.hasCurrent = false
             }
         }
 
@@ -311,8 +306,6 @@ Item {
             }
         }
     }
-
-    property ScreenState screenState: null
 
     function formatTime(seconds: real): string {
         const value = Math.max(0, Math.floor(seconds || 0))
