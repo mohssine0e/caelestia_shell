@@ -174,7 +174,7 @@ Item {
                 StyledText {
                     visible: LyricsSource.status === "plain" || LyricsSource.approximate
                     Layout.maximumWidth: Tokens.sizes.dashboard.mediaTabWidth / 2
-                    text: LyricsSource.status === "plain" ? Tr.tr("Not synced: no timed lyrics match this recording") : Tr.tr("Approximate match: the recording length differs, adjust the offset if needed")
+                    text: LyricsSource.status === "plain" ? Tr.tr("Not synced: no timed lyrics match this recording") : Tr.tr("Approximate match: adjust timing scale for speed, or offset for an intro mismatch")
                     color: Colours.palette.m3onSurfaceVariant
                     wrapMode: Text.WordWrap
                     animate: true
@@ -220,6 +220,39 @@ Item {
                         type: IconButton.Text
                         icon: "add"
                         onClicked: LyricsSource.nudgeOffset(LyricsSource.offsetStep)
+                    }
+                }
+
+                RowLayout {
+                    visible: LyricsSource.status === "synced"
+                    spacing: Tokens.spacing.extraSmall
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Tr.tr("Timing: %1%").arg(Math.round(LyricsSource.timingScale * 100))
+                        color: Colours.palette.m3onSurfaceVariant
+                        animate: true
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "remove"
+                        disabled: LyricsSource.timingScale <= 0.65
+                        onClicked: LyricsSource.nudgeTimingScale(-LyricsSource.timingScaleStep)
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "restart_alt"
+                        disabled: Math.abs(LyricsSource.timingScale - 1) < 0.0005
+                        onClicked: LyricsSource.resetTimingScale()
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "add"
+                        disabled: LyricsSource.timingScale >= 1.5
+                        onClicked: LyricsSource.nudgeTimingScale(LyricsSource.timingScaleStep)
                     }
                 }
             }

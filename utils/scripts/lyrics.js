@@ -171,6 +171,20 @@ function normalizeLines(parsed, duration) {
     return out;
 }
 
+// Scale catalog timestamps to a confirmed speed-altered recording. A value above 1 stretches
+// timestamps for slowed audio; below 1 compresses them for faster audio.
+function scaleLines(lines, factor) {
+    var scale = Number(factor);
+    if (!isFinite(scale) || scale <= 0)
+        scale = 1;
+    return (lines || []).map(function (line) {
+        return {
+            time: Math.max(0, Math.round(Number(line.time) * scale * 1000) / 1000),
+            text: line.text
+        };
+    });
+}
+
 function hasVocalLines(lines) {
     for (var i = 0; i < (lines ? lines.length : 0); i++) {
         if (lines[i] && lines[i].text && lines[i].text.length > 0)

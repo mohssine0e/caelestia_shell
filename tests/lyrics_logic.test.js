@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "utils", "scripts", "lyrics.js"), "utf8").replace(/^\.pragma library\s*$/m, "");
-const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState"];
+const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState"];
 const L = new Function(src + "\nreturn {" + names.join(",") + "};")();
 
 let passed = 0;
@@ -101,6 +101,17 @@ test("normalizeLines: end times create gaps for long silences only", () => {
 test("normalizeLines: no trailing gap when the track ends right after the last line", () => {
     const out = L.normalizeLines([{ time: 1, end: 3, text: "A" }], 5);
     assert.deepStrictEqual(out.map(l => l.text), ["A"]);
+});
+
+test("scaleLines: stretches slowed timings, compresses fast timings, and keeps text", () => {
+    const source = [{ time: 10, text: "first" }, { time: 25.555, text: "second" }];
+    assert.deepStrictEqual(L.scaleLines(source, 1.25), [
+        { time: 12.5, text: "first" }, { time: 31.944, text: "second" }
+    ]);
+    assert.deepStrictEqual(L.scaleLines(source, 0.8), [
+        { time: 8, text: "first" }, { time: 20.444, text: "second" }
+    ]);
+    assert.deepStrictEqual(L.scaleLines(source, 0), source);
 });
 
 test("hasVocalLines", () => {

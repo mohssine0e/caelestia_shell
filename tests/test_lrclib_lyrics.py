@@ -104,6 +104,22 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(approx[2], 10.0)
         self.assertIsNone(lrclib.choose_best(track, [record("Song", "Artist", 240)]))
 
+    def test_explicit_speed_version_estimates_timing_from_duration(self):
+        slowed = lrclib.Track("Artist", "Song (Slowed)", "", 250)
+        chosen = lrclib.choose_best(slowed, [record("Song", "Artist", 200)])
+        self.assertIsNotNone(chosen)
+        self.assertTrue(chosen[1])
+        result = lrclib.build_result(slowed, chosen)
+        self.assertEqual(result["timingScale"], 1.25)
+
+        fast = lrclib.Track("Artist", "Song (Nightcore)", "", 140)
+        result = lrclib.build_result(fast, lrclib.choose_best(fast, [record("Song", "Artist", 200)]))
+        self.assertEqual(result["timingScale"], 0.7)
+
+    def test_speed_estimate_requires_other_version_labels_to_match(self):
+        track = lrclib.Track("Artist", "Song (Slowed Live)", "", 250)
+        self.assertIsNone(lrclib.choose_best(track, [record("Song", "Artist", 200)]))
+
     def test_approximate_needs_title_and_artist(self):
         track = lrclib.Track("Artist", "Song", "", 200)
         self.assertIsNone(lrclib.choose_best(track, [record("Song", "Someone Else", 210)]))

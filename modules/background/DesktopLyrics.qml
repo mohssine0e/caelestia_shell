@@ -22,6 +22,8 @@ Item {
     required property ShellScreen screen
 
     readonly property var player: LyricsSource.player
+    readonly property var screenState: ShellState.forScreen(root.screen)
+    readonly property bool lyricsOverlayEnabled: root.screenState?.lyricsOverlayEnabled ?? true
     readonly property string playback: LyricsSource.playback
     readonly property string status: LyricsSource.status
 
@@ -54,7 +56,7 @@ Item {
         "lines": LyricsSource.lines,
         "index": root.currentIndex
     })
-    readonly property bool shown: root.overlay.visible
+    readonly property bool shown: root.overlay.visible && root.lyricsOverlayEnabled
     readonly property string mode: root.overlay.mode
 
     // Lyrics conveyor strings:
@@ -183,7 +185,7 @@ Item {
     // Wakes up right when the next line is due (at most every 250 ms, so a seek is caught quickly)
     // instead of polling every 200 ms and switching up to 200 ms late.
     function scheduleTick(): void {
-        if (root.playback !== "playing" || root.status !== "synced" || !root.player) {
+        if (!root.lyricsOverlayEnabled || root.playback !== "playing" || root.status !== "synced" || !root.player) {
             ticker.stop();
             return;
         }
@@ -228,6 +230,8 @@ Item {
         }
         root.refresh();
     }
+
+    onLyricsOverlayEnabledChanged: root.refresh()
 
     onStatusChanged: {
         if (root.status === "loading") {

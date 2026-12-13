@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Private metadata-keyed cache for fetched lyrics and per-track timing scale."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+CACHE_VERSION = 1
+MAX_CACHE_BYTES = 512_000
+MAX_LINES = 4000
+
+
+def _normalize(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return " ".join(re.sub(r"[^\w\s]", " ", text).split())
+
+
+def _path(payload: dict[str, Any]) -> Path:
+    identity = "\0".join(_normalize(payload.get(key)) for key in ("artist", "title", "album"))
+    if not _normalize(payload.get("title")):
+        raise ValueError("A track title is required.")
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")).expanduser()
+    return cache_home / "caelestia" / "lyrics" / "metadata" / f"{digest}.json"
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        if path.stat().st_size > MAX_CACHE_BYTES:
+            return {}
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(value, dict) and value.get("version") == CACHE_VERSION:
+            return value
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _write(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw) > MAX_CACHE_BYTES:
+        raise ValueError("Lyrics cache entry is too large.")
+    fd, temporary = tempfile.mkstemp(prefix=".lyrics-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _scale(value: Any) -> float:
+    try:
+        scale = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(1.5, max(0.65, scale)) if math.isfinite(scale) else 1.0
+
+
+def _clean_state(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or value.get("status") not in {"synced", "plain", "instrumental"}:
+        return None
+    status = value["status"]
+    result: dict[str, Any] = {
+        "status": status,
+        "source": str(value.get("source") or "")[:120],
+        "approximate": bool(value.get("approximate")),
+        "match": value.get("match") if isinstance(value.get("match"), dict) else None,
+    }
+    if status == "synced":
+        lines = value.get("lines")
+        if not isinstance(lines, list) or not 0 < len(lines) <= MAX_LINES:
+            return None
+        clean_lines = []
+        for line in lines:
+            if not isinstance(line, dict):
+                return None
+            try:
+                timestamp = float(line.get("time"))
+            except (TypeError, ValueError):
+                return None
+            text = str(line.get("text") or "")
+            if not math.isfinite(timestamp) or timestamp < 0 or len(text) > 5000:
+                return None
+            clean_lines.append({"time": timestamp, "text": text})
+        result["lines"] = clean_lines
+        result["plain"] = ""
+    elif status == "plain":
+        plain = str(value.get("plain") or "")
+        if not plain or len(plain) > 100_000:
+            return None
+        result["lines"] = []
+        result["plain"] = plain
+    else:
+        result["lines"] = []
+        result["plain"] = ""
+    return result
+
+
+def handle(action: str, payload: dict[str, Any]) -> dict[str, Any]:
+    path = _path(payload)
+    record = _read(path)
+    if action == "get":
+        state = record.get("state")
+        if _clean_state(state) is None and not record:
+            return {"status": "miss", "timing_scale": 1.0}
+        return {
+            "status": "hit" if _clean_state(state) is not None else "miss",
+            "state": _clean_state(state),
+            "timing_scale": _scale(record.get("timing_scale", 1.0)),
+            "scale_locked": bool(record.get("scale_locked", False)),
+        }
+    if action == "put":
+        state = _clean_state(payload.get("state"))
+        if state is None:
+            raise ValueError("Only valid lyric results can be cached.")
+        record = {
+            "version": CACHE_VERSION,
+            "artist": str(payload.get("artist") or "")[:300],
+            "title": str(payload.get("title") or "")[:500],
+            "album": str(payload.get("album") or "")[:300],
+            "state": state,
+            "timing_scale": _scale(payload.get("timing_scale", 1.0)),
+            "scale_locked": bool(payload.get("scale_locked", record.get("scale_locked", False))),
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        _write(path, record)
+        return {"status": "saved"}
+    if action == "scale":
+        record = record or {
+            "version": CACHE_VERSION,
+            "artist": str(payload.get("artist") or "")[:300],
+            "title": str(payload.get("title") or "")[:500],
+            "album": str(payload.get("album") or "")[:300],
+            "state": None,
+        }
+        record["timing_scale"] = _scale(payload.get("timing_scale"))
+        record["scale_locked"] = True
+        record["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        _write(path, record)
+        return {"status": "saved", "timing_scale": record["timing_scale"]}
+    raise ValueError("Unknown lyrics cache action.")
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+        if not isinstance(payload, dict):
+            raise ValueError("Expected a JSON object.")
+        print(json.dumps(handle(sys.argv[1] if len(sys.argv) > 1 else "", payload), ensure_ascii=False))
+        return 0
+    except Exception as error:
+        print(json.dumps({"status": "error", "message": str(error)}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

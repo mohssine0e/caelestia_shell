@@ -42,6 +42,8 @@ Singleton {
     // True when the match is the same song and version but its length differs by more than 2 s
     // (for example a music video with a longer intro). The per-recording offset can correct it.
     property bool approximate: false
+    property real timingScale: 1.0
+    property bool timingScaleLocked: false
     property var matchInfo: null
     property string error: ""
     property string source: ""
@@ -58,6 +60,129 @@ Singleton {
     // Results are kept for the session so skipping back to a track does not refetch it. Only real
     // answers are cached; misses and network errors are retried on the next play.
     property var cache: ({})
+    property var _pendingCacheRead: null
+    property var _pendingCacheWrite: null
+
+    function cacheMetadata(): var {
+        return { artist: root.trackArtist, title: root.trackTitle, album: root.trackAlbum };
+    }
+
+    function startPersistentCacheRead(serial: int): void {
+        const request = { serial: serial, metadata: root.cacheMetadata() };
+        if (persistentCacheRead.running) {
+            root._pendingCacheRead = request;
+            persistentCacheRead.running = false;
+            return;
+        }
+        root.launchPersistentCacheRead(request);
+    }
+
+    function launchPersistentCacheRead(request: var): void {
+        persistentCacheRead.serial = request.serial;
+        persistentCacheRead.raw = "";
+        persistentCacheRead.payload = request.metadata;
+        persistentCacheRead.command = ["python3", Quickshell.shellPath("scripts/lyrics_cache.py"), "get"];
+        persistentCacheRead.stdinEnabled = true;
+        persistentCacheRead.running = true;
+    }
+
+    function persistTimingScale(): void {
+        if (root.trackTitle.length === 0) return;
+        root.timingScaleLocked = true;
+        const payload = Object.assign(root.cacheMetadata(), {
+            timing_scale: root.timingScale,
+            scale_locked: true
+        });
+        root.queuePersistentCacheWrite("scale", payload);
+    }
+
+    function queuePersistentCacheWrite(action: string, payload: var): void {
+        if (persistentCacheWrite.running) {
+            root._pendingCacheWrite = { action: action, payload: payload };
+            return;
+        }
+        root.launchPersistentCacheWrite(action, payload);
+    }
+
+    function launchPersistentCacheWrite(action: string, payload: var): void {
+        persistentCacheWrite.action = action;
+        persistentCacheWrite.payload = payload;
+        persistentCacheWrite.command = ["python3", Quickshell.shellPath("scripts/lyrics_cache.py"), action];
+        persistentCacheWrite.stdinEnabled = true;
+        persistentCacheWrite.running = true;
+    }
+
+    function startProviderLookup(serial: int): void {
+        if (serial !== root.requestSerial) return;
+        if (root.betterLyricsAuthDenied)
+            root.startLrclib(serial);
+        else
+            root.fetchTtml(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
+    }
+
+    Process {
+        id: persistentCacheRead
+        property string raw: ""
+        property int serial: -1
+        property var payload: ({})
+        property var pending: null
+        stdinEnabled: true
+        onStarted: {
+            write(JSON.stringify(payload) + "\n");
+            stdinEnabled = false;
+        }
+        stdout: SplitParser { onRead: data => persistentCacheRead.raw += data }
+        onExited: {
+            const serial = persistentCacheRead.serial;
+            const output = persistentCacheRead.raw.trim();
+            persistentCacheRead.raw = "";
+            if (root._pendingCacheRead) {
+                const next = root._pendingCacheRead;
+                root._pendingCacheRead = null;
+                Qt.callLater(() => root.launchPersistentCacheRead(next));
+                return;
+            }
+            if (serial !== root.requestSerial) return;
+            let result = null;
+            try { result = output ? JSON.parse(output) : null; } catch (e) { }
+            if (result) {
+                const scale = Number(result.timing_scale);
+                root.timingScale = isFinite(scale) && scale > 0 ? Math.min(1.5, Math.max(0.65, scale)) : 1.0;
+                root.timingScaleLocked = result.scale_locked === true;
+            }
+            if (result && result.status === "hit" && result.state) {
+                const state = Object.assign({}, result.state, {
+                    timingScale: root.timingScale,
+                    timingScaleLocked: root.timingScaleLocked
+                });
+                const cached = root.cache;
+                cached[root.trackKey] = state;
+                root.cache = cached;
+                root.applyState(state);
+                root.error = "";
+                return;
+            }
+            root.startProviderLookup(serial);
+        }
+    }
+
+    Process {
+        id: persistentCacheWrite
+        property string action: "put"
+        property var payload: ({})
+        property var pending: null
+        stdinEnabled: true
+        onStarted: {
+            write(JSON.stringify(payload) + "\n");
+            stdinEnabled = false;
+        }
+        onExited: {
+            if (!root._pendingCacheWrite) return;
+            const next = root._pendingCacheWrite;
+            root._pendingCacheWrite = null;
+            Qt.callLater(() => root.launchPersistentCacheWrite(next.action, next.payload));
+        }
+    }
 
     // XMLHttpRequest.timeout covers Qt builds that honour it; this is the backstop for the ones
     // that do not.
@@ -105,9 +230,13 @@ Singleton {
 
         const cached = root.cache[key];
         if (cached) {
+            root.timingScale = Number(cached.timingScale) > 0 ? Number(cached.timingScale) : 1.0;
+            root.timingScaleLocked = cached.timingScaleLocked === true;
             root.applyState(cached);
             return;
         }
+        root.timingScale = 1.0;
+        root.timingScaleLocked = false;
 
         root.applyState({
             "status": t.length > 0 ? "loading" : "none",
@@ -118,10 +247,7 @@ Singleton {
             "match": null
         });
         if (t.length > 0) {
-            if (root.betterLyricsAuthDenied)
-                root.startLrclib(root.requestSerial);
-            else
-                root.fetchTtml(root.requestSerial, a, t, al, d);
+            root.startPersistentCacheRead(root.requestSerial);
         }
     }
 
@@ -133,6 +259,8 @@ Singleton {
         root.trackTitle = "";
         root.trackAlbum = "";
         root.trackDuration = 0;
+        root.timingScale = 1.0;
+        root.timingScaleLocked = false;
         root.error = "";
         root.applyState({
             "status": "idle",
@@ -298,12 +426,25 @@ Singleton {
     function finish(serial: int, state: var): void {
         if (serial !== root.requestSerial)
             return;
-        root.applyState(state);
+        const scale = Number(state.timingScale);
+        if (!root.timingScaleLocked && isFinite(scale) && scale > 0)
+            root.timingScale = Math.min(1.5, Math.max(0.65, scale));
+        const savedState = Object.assign({}, state, {
+            timingScale: root.timingScale,
+            timingScaleLocked: root.timingScaleLocked
+        });
+        root.applyState(savedState);
         root.error = state.status === "none" ? (state.reason || "No lyrics found") : "";
         if (state.status === "synced" || state.status === "plain" || state.status === "instrumental") {
             const cached = root.cache;
-            cached[root.trackKey] = state;
+            cached[root.trackKey] = savedState;
             root.cache = cached;
+            const payload = Object.assign(root.cacheMetadata(), {
+                state: savedState,
+                timing_scale: root.timingScale,
+                scale_locked: root.timingScaleLocked
+            });
+            root.queuePersistentCacheWrite("put", payload);
         }
         console.info("Lyrics:", state.status, state.source || "", (state.lines || []).length, "lines for", root.trackArtist, "-", root.trackTitle);
     }
@@ -388,6 +529,7 @@ Singleton {
                         "plain": "",
                         "source": result.approximate ? "LRCLIB (approximate match)" : "LRCLIB",
                         "approximate": !!result.approximate,
+                        "timingScale": Number(result.timingScale) || 1.0,
                         "match": result.match || null
                     });
                     return;

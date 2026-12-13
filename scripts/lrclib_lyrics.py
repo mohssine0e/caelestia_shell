@@ -46,6 +46,7 @@ VERSION_LABELS = [
     "sped up", "speed up", "nightcore", "karaoke", "acapella", "a cappella", "orchestral",
     "piano version", "extended", "reverb",
 ]
+SPEED_VERSION_LABELS = frozenset(("slowed", "sped up", "nightcore"))
 
 # Words that only describe the upload, never the recording.
 NOISE_WORDS = [
@@ -281,7 +282,14 @@ def assess(track: Track, item: dict):
     if item.get("instrumental"):
         labels.discard("instrumental")
     track_labels = set(track.labels) - {"instrumental"}
-    if labels != track_labels:
+    track_speed_labels = track_labels & SPEED_VERSION_LABELS
+    labels_match = labels == track_labels
+    speed_variant_match = (
+        bool(track_speed_labels)
+        and not labels & SPEED_VERSION_LABELS
+        and labels == track_labels - SPEED_VERSION_LABELS
+    )
+    if not labels_match and not speed_variant_match:
         return False, False, None, 0
 
     title_ok = _title_matches(track, name)
@@ -296,6 +304,10 @@ def assess(track: Track, item: dict):
         if delta <= EXACT_DURATION_DELTA and title_ok and artist_ok:
             score = 100 - delta * 5 + (10 if title_ok else 0) + (10 if artist_ok else 0)
             return True, False, round(delta, 2), score
+        if speed_variant_match and title_ok and artist_ok:
+            ratio = track.duration / cand_duration
+            if 0.65 <= ratio <= 1.5:
+                return True, True, round(delta, 2), 60 - delta / max(track.duration, cand_duration) * 20
         if delta <= APPROX_DURATION_DELTA and title_ok and artist_ok:
             return True, True, round(delta, 2), 50 - delta
         return False, False, round(delta, 2), 0
@@ -338,7 +350,20 @@ def build_result(track: Track, chosen, reason: str = ""):
         "duration": item.get("duration"),
         "durationDelta": delta,
     }
-    base = {"source": "LRCLIB", "match": match, "approximate": bool(approx), "reason": reason}
+    speed_match = bool(set(track.labels) & SPEED_VERSION_LABELS) and not bool(
+        set(version_labels(str(item.get("trackName") or item.get("name") or ""))) & SPEED_VERSION_LABELS
+    )
+    timing_scale = 1.0
+    try:
+        source_duration = float(item.get("duration") or 0)
+    except (TypeError, ValueError):
+        source_duration = 0.0
+    if speed_match and track.duration > 0 and source_duration > 0:
+        ratio = track.duration / source_duration
+        if 0.65 <= ratio <= 1.5:
+            timing_scale = round(ratio, 4)
+    base = {"source": "LRCLIB", "match": match, "approximate": bool(approx or speed_match),
+            "timingScale": timing_scale, "reason": reason}
     if item.get("syncedLyrics"):
         lines = parse_lrc(item["syncedLyrics"])
         if any(line["text"] for line in lines):

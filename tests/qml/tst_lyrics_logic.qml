@@ -87,4 +87,15 @@ TestCase {
         ]));
         compare(Logic.parseLrc("[00:01.00]\u0645\u0634\u064a\u062a").lines[0].text, "\u0645\u0634\u064a\u062a");
     }
+
+    function test_scaleLines() {
+        const scaled = Logic.scaleLines([
+            { text: "a", time: 10 },
+            { text: "b", time: 20 }
+        ], 1.25);
+        compare(scaled[0].time, 12.5);
+        compare(scaled[1].time, 25);
+        compare(scaled[1].text, "b");
+        compare(Logic.scaleLines(scaled, 0)[0].time, 12.5);
+    }
 }

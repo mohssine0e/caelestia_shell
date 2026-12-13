@@ -71,7 +71,7 @@ Singleton {
     // [{ time, text }] for the chosen provider; "" text marks an instrumental gap.
     readonly property var lines: {
         if (root.provider === "better")
-            return BetterLyrics.lines;
+            return Logic.scaleLines(BetterLyrics.lines, BetterLyrics.timingScale);
         if (root.provider === "shell") {
             const texts = Lyrics.lyrics;
             const off = Lyrics.offset;
@@ -83,7 +83,7 @@ Singleton {
                     "text": text
                 });
             }
-            return out;
+            return Logic.scaleLines(out, BetterLyrics.timingScale);
         }
         return [];
     }
@@ -97,6 +97,8 @@ Singleton {
     // Seconds; positive delays the lyrics. Saved per track by the C++ service.
     readonly property real offset: Lyrics.offset
     readonly property real offsetStep: 0.25
+    readonly property real timingScale: BetterLyrics.timingScale
+    readonly property real timingScaleStep: 0.01
 
     function indexForTime(position: real): int {
         return Logic.indexForTime(root.lines, position, root.offset);
@@ -139,6 +141,17 @@ Singleton {
 
     function resetOffset(): void {
         Lyrics.offset = 0;
+    }
+
+    function nudgeTimingScale(delta: real): void {
+        BetterLyrics.timingScale = Math.round(Math.max(0.65, Math.min(1.5,
+            BetterLyrics.timingScale + delta)) * 1000) / 1000;
+        BetterLyrics.persistTimingScale();
+    }
+
+    function resetTimingScale(): void {
+        BetterLyrics.timingScale = 1.0;
+        BetterLyrics.persistTimingScale();
     }
 
     // --- Track sync: the only place that tells the providers what is playing. ---

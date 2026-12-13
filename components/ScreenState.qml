@@ -26,4 +26,5 @@ PersistentProperties {
     property int dashboardTab
     property date dashboardDate: new Date()
     property bool dashboardNeedsFocus: false
+    property bool lyricsOverlayEnabled: true
 }

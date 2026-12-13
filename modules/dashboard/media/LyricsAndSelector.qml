@@ -9,6 +9,10 @@ import qs.components.controls
 import qs.services
 
 Item {
+    id: root
+
+    required property ScreenState screenState
+
     ColumnLayout {
         id: layout
 
@@ -31,6 +35,16 @@ Item {
                 Layout.fillWidth: true
                 text: Tr.tr("Lyrics")
                 font: Tokens.font.title.medium
+            }
+
+            IconTextButton {
+                type: IconTextButton.Text
+                isToggle: true
+                checked: root.screenState.lyricsOverlayEnabled
+                icon: checked ? "lyrics" : "lyrics_off"
+                text: Tr.tr("Overlay")
+                font: Tokens.font.label.small
+                onClicked: root.screenState.lyricsOverlayEnabled = !root.screenState.lyricsOverlayEnabled
             }
 
             LyricsInfo {}
