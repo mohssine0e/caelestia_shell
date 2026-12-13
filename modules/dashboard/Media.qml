@@ -134,20 +134,15 @@ Item {
                 asynchronous: true
                 active: opacity > 0
 
-                sourceComponent: RowLayout {
-                    spacing: Tokens.spacing.extraLarge
-
-                    Details {
-                        Layout.fillWidth: true
-                    }
-
-                    LyricsAndSelector {
-                        screenState: root.screenState
-                        Layout.fillHeight: true
-                        implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
-                    }
-                }
+                sourceComponent: Details {}
             }
+        }
+
+        LyricsAndSelector {
+            screenState: root.screenState
+            Layout.fillHeight: true
+            Layout.preferredWidth: Tokens.sizes.dashboard.mediaSectionWidth
+            Layout.maximumWidth: Tokens.sizes.dashboard.mediaSectionWidth
         }
     }
 }
