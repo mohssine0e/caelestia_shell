@@ -15,6 +15,8 @@ Item {
 
     required property ScreenState screenState
 
+    readonly property real maxOffset: 5.0
+
     implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
     implicitHeight: mainCol.implicitHeight + Tokens.padding.small * 2
     Layout.fillHeight: true
@@ -232,9 +234,9 @@ Item {
                     icon: "remove"
                     implicitWidth: 26
                     implicitHeight: 26
-                    enabled: LyricsSource.offset > -1.0
+                    enabled: LyricsSource.offset > -root.maxOffset
                     onClicked: {
-                        const target = Math.max(-1.0, Math.round((LyricsSource.offset - 0.05) * 20) / 20);
+                        const target = Math.max(-root.maxOffset, Math.round((LyricsSource.offset - 0.05) * 20) / 20);
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
                     }
                 }
@@ -294,8 +296,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
 
                         x: {
-                            const clamped = Math.max(-1.0, Math.min(1.0, LyricsSource.offset));
-                            const norm = (clamped + 1.0) / 2.0;
+                            const clamped = Math.max(-root.maxOffset, Math.min(root.maxOffset, LyricsSource.offset));
+                            const norm = (clamped + root.maxOffset) / (2.0 * root.maxOffset);
                             return norm * (sliderTrack.width - width);
                         }
 
@@ -317,7 +319,7 @@ Item {
                         function applyFromX(posX): void {
                             const usable = Math.max(1, sliderTrack.width - handle.width);
                             const norm = Math.max(0.0, Math.min(1.0, (posX - handle.width / 2) / usable));
-                            const rawSeconds = norm * 2.0 - 1.0;
+                            const rawSeconds = norm * (2.0 * root.maxOffset) - root.maxOffset;
                             const snappedSeconds = Math.round(rawSeconds * 20) / 20;
                             const delta = snappedSeconds - LyricsSource.offset;
                             if (Math.abs(delta) >= 0.001)
@@ -337,15 +339,15 @@ Item {
                     icon: "add"
                     implicitWidth: 26
                     implicitHeight: 26
-                    enabled: LyricsSource.offset < 1.0
+                    enabled: LyricsSource.offset < root.maxOffset
                     onClicked: {
-                        const target = Math.min(1.0, Math.round((LyricsSource.offset + 0.05) * 20) / 20);
+                        const target = Math.min(root.maxOffset, Math.round((LyricsSource.offset + 0.05) * 20) / 20);
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
                     }
                 }
             }
 
-            // Benchmark Labels Below Track (-1s ... 0 ... +1s)
+            // Benchmark Labels Below Track (-5s ... 0 ... +5s)
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
@@ -353,7 +355,7 @@ Item {
                 Layout.rightMargin: 32
 
                 StyledText {
-                    text: "-1s"
+                    text: "-" + root.maxOffset + "s"
                     font: Tokens.font.label.small
                     color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }
@@ -393,7 +395,7 @@ Item {
                 }
 
                 StyledText {
-                    text: "+1s"
+                    text: "+" + root.maxOffset + "s"
                     font: Tokens.font.label.small
                     color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }
