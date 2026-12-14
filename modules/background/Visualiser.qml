@@ -66,7 +66,17 @@ Item {
                     anchors.fill: parent
                     anchors.margins: Config.border.thickness
 
-                    values: Audio.cava.values
+                    // Soft-knee compression: keeps quiet detail responsive while preventing
+                    // initial Cava autosens bursts (> 1.0) from flat-topping at the ceiling.
+                    values: {
+                        const raw = Audio.cava.values;
+                        const out = new Array(raw.length);
+                        for (let i = 0; i < raw.length; i++) {
+                            const v = Math.max(0, raw[i] ?? 0);
+                            out[i] = v / (1.0 + v * 0.45);
+                        }
+                        return out;
+                    }
                     primaryColor: Qt.alpha(Colours.palette.m3inversePrimary, 0.85)
                     secondaryColor: Qt.alpha(Colours.palette.m3primaryContainer, 0.35)
                     rounding: Tokens.rounding.medium * Config.background.visualiser.rounding

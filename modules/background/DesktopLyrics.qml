@@ -6,16 +6,16 @@ import Caelestia
 import qs.components
 import qs.services
 
-// Desktop lyrics overlay: previous, current and next line under the visualiser.
+// Desktop lyrics overlay: current and next line under the visualiser.
 //
 // Lines, timing and the per-track offset come from LyricsSource, the same source as the
 // dashboard media tab. Visibility follows playback like the visualiser: hidden at once on stop,
 // faded out 1.5 s after a pause (a quick pause does not flicker), cleared when the player closes.
 //
 // On forward line advancement, a smooth vertical conveyor roll-up glides lines upward
-// without flickering or blank intervals: the active line glides into the center expanding to
-// primary prominence, the outgoing line glides to the top row fading to secondary, and the
-// incoming line rolls in smoothly from below.
+// without flickering or blank intervals: the active line glides upward and fades out, the
+// upcoming line glides into the center expanding to primary prominence, and the incoming
+// next line rolls in smoothly from below.
 Item {
     id: root
 
@@ -63,23 +63,21 @@ Item {
     readonly property string mode: root.overlay.mode
 
     // Lyrics conveyor strings:
-    // Item 0: Previous line (at yPrev in steady state)
     // Item 1: Current line (at yCenter in steady state)
     // Item 2: Next line (at yNext in steady state)
     // Item 3: Incoming next line (at yNext + rowStep in steady state)
-    property string textPrev: ""
     property string textCurr: ""
     property string textNext: ""
     property string textIn: ""
 
     property real rollProgress: 0.0
 
-    // Font sizes are chosen once per track, so a single Arabic line does not resize the block.
+    // Unified font for clean, compact Arabic and Latin rendering (install ttf-ibm-plex on Arch)
     readonly property bool arabic: LyricsSource.arabic
-    readonly property string fontFamily: root.arabic ? "Noto Kufi Arabic" : "Adwaita Sans"
-    readonly property int sidePixelSize: 13
-    readonly property int mainPixelSize: 19
-    readonly property real mainLineHeight: root.arabic ? 1.35 : 1.18
+    readonly property string fontFamily: "IBM Plex Sans Arabic"
+    readonly property int sidePixelSize: root.arabic ? 14 : 15
+    readonly property int mainPixelSize: root.arabic ? 17 : 19
+    readonly property real mainLineHeight: root.arabic ? 0.98 : 1.15
     readonly property real scaleSide: root.sidePixelSize / root.mainPixelSize
 
     FontMetrics {
@@ -98,19 +96,21 @@ Item {
         font.weight: Font.Medium
     }
 
-    // Geometry calculations for conveyor roll
-    readonly property real sideHeight: Math.ceil(sideMetrics.lineSpacing)
-    readonly property real mainHeight: Math.max(Math.ceil(mainMetrics.lineSpacing * root.mainLineHeight), mainTextMeasure.implicitHeight)
-    readonly property real rowSpacing: 4
+    // Geometry calculations for 2-row conveyor roll (current + next)
+    readonly property real sideHeight: Math.ceil((sideMetrics.ascent + sideMetrics.descent) * (root.arabic ? 0.95 : 1.0))
+    readonly property real singleLineMainHeight: Math.ceil((mainMetrics.ascent + mainMetrics.descent) * root.mainLineHeight)
+    readonly property real mainHeight: mainTextMeasure.lineCount > 1
+        ? Math.max(singleLineMainHeight, mainTextMeasure.implicitHeight)
+        : singleLineMainHeight
+    readonly property real rowSpacing: root.arabic ? 1 : 3
     readonly property real rowStep: (sideHeight + mainHeight) / 2 + rowSpacing
 
-    readonly property real yPrev: sideHeight / 2
-    readonly property real yCenter: sideHeight + rowSpacing + mainHeight / 2
+    readonly property real yCenter: mainHeight / 2
     readonly property real yNext: yCenter + rowStep
     readonly property real shiftY: root.rollProgress * root.rowStep
 
     implicitWidth: Math.min(650, root.screen.width * 0.7)
-    implicitHeight: Math.ceil(sideHeight * 2 + mainHeight + rowSpacing * 2)
+    implicitHeight: Math.ceil(mainHeight + sideHeight + rowSpacing)
 
     function lerpColor(c1: color, c2: color, p: real): color {
         return Qt.rgba(
@@ -127,7 +127,6 @@ Item {
         root.displayIndex = root.currentIndex;
 
         if (root.mode === "loading") {
-            root.textPrev = "";
             root.textCurr = qsTr("Loading lyrics…");
             root.textNext = "";
             root.textIn = "";
@@ -135,7 +134,6 @@ Item {
         }
 
         if (root.mode !== "lyrics" && root.mode !== "notes") {
-            root.textPrev = "";
             root.textCurr = "";
             root.textNext = "";
             root.textIn = "";
@@ -143,7 +141,6 @@ Item {
         }
 
         const r = LyricsSource.rowsForIndex(root.currentIndex);
-        root.textPrev = r.previous;
         root.textCurr = root.currentIndex < 0 ? "" : r.current;
         root.textNext = r.next;
         root.textIn = "";
@@ -156,7 +153,6 @@ Item {
         const rOld = LyricsSource.rowsForIndex(oldIdx);
         const rNew = LyricsSource.rowsForIndex(newIdx);
 
-        root.textPrev = rOld.previous;
         root.textCurr = oldIdx < 0 ? "" : rOld.current;
         root.textNext = rNew.current;
         root.textIn = rNew.next;
@@ -300,7 +296,6 @@ Item {
         to: 1.0
         type: Anim.Emphasized
         onFinished: {
-            root.textPrev = root.textCurr;
             root.textCurr = root.textNext;
             root.textNext = root.textIn;
             root.textIn = "";
@@ -320,6 +315,7 @@ Item {
         lineHeight: root.mainLineHeight
         wrapMode: Text.Wrap
         maximumLineCount: 2
+        elide: Text.ElideRight
         text: root.textCurr
     }
 
@@ -358,29 +354,18 @@ Item {
         id: lyricsViewport
 
         anchors.fill: parent
-        clip: true
 
-        // Item 0: Outgoing previous line (glides up and fades out)
-        LyricRow {
-            text: root.textPrev
-            targetCenterY: root.yPrev - root.shiftY
-            scaleFactor: root.scaleSide
-            opacity: (1.0 - root.rollProgress) * 0.55
-            textColor: Colours.palette.m3onSurfaceVariant
-            visible: opacity > 0 && text.length > 0
-        }
-
-        // Item 1: Outgoing current -> previous (glides up, scales down to 13px, turns secondary)
+        // Item 1: Outgoing current line (glides up, scales down, fades out)
         LyricRow {
             text: root.textCurr
             targetCenterY: root.yCenter - root.shiftY
             scaleFactor: 1.0 - root.rollProgress * (1.0 - root.scaleSide)
-            opacity: 1.0 - root.rollProgress * (1.0 - 0.55)
+            opacity: root.mode === "notes" ? 0 : (1.0 - root.rollProgress)
             textColor: root.lerpColor(Colours.palette.m3primary, Colours.palette.m3onSurfaceVariant, root.rollProgress)
             visible: opacity > 0 && text.length > 0
         }
 
-        // Item 2: Incoming next -> current (glides up to center, scales up to 19px, turns primary)
+        // Item 2: Incoming next -> current (glides up to primary position, scales up, turns primary)
         LyricRow {
             text: root.textNext
             targetCenterY: root.yNext - root.shiftY
@@ -402,18 +387,28 @@ Item {
             visible: opacity > 0 && text.length > 0
         }
 
+        // Instrumental / notes indicator: sits cleanly in the active (top) row above the next-line preview
         DancingNotes {
+            id: notesIndicator
+
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.round(root.yCenter - height / 2)
-            opacity: root.mode === "notes" ? 1 : 0
+            opacity: root.mode === "notes" ? 0.92 : 0
+            scale: root.mode === "notes" ? 1.0 : 0.75
             visible: opacity > 0
             running: root.mode === "notes" && root.lyricsShown && root.playback === "playing"
             noteColor: Colours.palette.m3primary
-            noteSize: 22
+            noteSize: 18
 
             Behavior on opacity {
                 Anim {
                     type: Anim.DefaultEffects
+                }
+            }
+
+            Behavior on scale {
+                Anim {
+                    type: Anim.Emphasized
                 }
             }
         }
