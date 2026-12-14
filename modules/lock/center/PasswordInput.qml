@@ -187,7 +187,7 @@ StyledRect {
                 implicitHeight: parent.height
                 radius: Tokens.rounding.full
                 color: Colours.palette.m3primary
-                visible: (root.lock.pam.fprint.active || root.lock.pam.howdy.active) && !root.lock.pam.passwd.active
+                visible: (root.lock.pam.fprint.active || root.lock.pam.face.active) && !root.lock.pam.passwd.active
 
                 SequentialAnimation on scale {
                     running: biometricPulse.visible
@@ -207,7 +207,7 @@ StyledRect {
             AnimLoader {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: sourceComponent === iconComp ? 1 : 0
-                sourceComp: root.lock.pam.passwd.active || root.lock.pam.howdy.active ? loadingComp : iconComp
+                sourceComp: root.lock.pam.passwd.active || root.lock.pam.face.active ? loadingComp : iconComp
             }
 
             Component {
@@ -217,17 +217,17 @@ StyledRect {
                     animate: true
                     text: {
                         if (root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries) {
-                            if (root.lock.pam.howdy.canAttempt)
+                            if (root.lock.pam.face.canAttempt)
                                 return "face";
                             return "fingerprint_off";
                         }
                         if (root.lock.pam.fprint.active)
                             return "fingerprint";
-                        if (root.lock.pam.howdy.canAttempt)
+                        if (root.lock.pam.face.canAttempt)
                             return "face";
                         return "lock";
                     }
-                    color: !root.lock.pam.howdy.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    color: !root.lock.pam.face.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
                     fontStyle: Tokens.font.icon.builders.medium.scale(root.centerScale).build()
                     fill: text === "face"
                 }

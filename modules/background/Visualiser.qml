@@ -81,6 +81,7 @@ Item {
                     secondaryColor: Qt.alpha(Colours.palette.m3primaryContainer, 0.35)
                     rounding: Tokens.rounding.medium * Config.background.visualiser.rounding
                     spacing: 3 * Config.background.visualiser.spacing
+                    centerGap: Config.background.visualiser.centerGap
                     animationDuration: Tokens.anim.durations.normal
                 }
 

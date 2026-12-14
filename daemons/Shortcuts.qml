@@ -11,7 +11,7 @@ Scope {
     id: root
 
     property bool launcherInterrupted
-    readonly property bool hasFullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
+    readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor)
 
     function toggleNotesWindow(mode: string): void {
         const st = ShellState.forActive() ?? ShellState.states[0];
@@ -107,9 +107,11 @@ Scope {
         name: "sidebar"
         description: "Toggle sidebar"
         onPressed: {
-            if (root.hasFullscreen || !Config.sidebar.enabled)
+            if (root.hasFullscreen)
                 return;
             const screenState = ShellState.forActive();
+            if (!screenState || !Config.forScreen(screenState.modelData.name).sidebar.enabled)
+                return;
             screenState.sidebar = !screenState.sidebar;
         }
     }

@@ -65,8 +65,7 @@ void VisualiserBars::drawSide(QPainter* painter, bool rightSide) {
         return;
 
     // Keep the lyric gap clear while extending bars to both screen edges.
-    const qreal centreGap = std::min<qreal>(680.0, w * 0.7);
-    const qreal sideWidth = (w - centreGap) / 2.0;
+    const qreal sideWidth = w * (1.0 - m_centerGap) / 2.0;
     const qreal barWidth = std::min<qreal>(3.0, sideWidth);
     const qreal barSpacing = std::max<qreal>(0.0, m_spacing);
 
@@ -127,9 +126,8 @@ QVector<double> VisualiserBars::values() const {
 void VisualiserBars::setValues(const QVector<double>& values) {
     m_targetValues = values;
 
-    if (m_displayValues.size() != values.size()) {
+    if (m_displayValues.size() != values.size())
         m_displayValues.resize(values.size(), 0.0);
-    }
 
     if (m_settled) {
         m_settled = false;
@@ -150,6 +148,7 @@ QColor VisualiserBars::primaryColor() const {
 void VisualiserBars::setPrimaryColor(const QColor& color) {
     if (m_primaryColor == color)
         return;
+
     m_primaryColor = color;
     emit primaryColorChanged();
     update();
@@ -162,6 +161,7 @@ QColor VisualiserBars::secondaryColor() const {
 void VisualiserBars::setSecondaryColor(const QColor& color) {
     if (m_secondaryColor == color)
         return;
+
     m_secondaryColor = color;
     emit secondaryColorChanged();
     update();
@@ -172,8 +172,9 @@ qreal VisualiserBars::rounding() const {
 }
 
 void VisualiserBars::setRounding(qreal rounding) {
-    if (qFuzzyCompare(m_rounding, rounding))
+    if (qFuzzyCompare(m_rounding + 1.0, rounding + 1.0))
         return;
+
     m_rounding = rounding;
     emit roundingChanged();
     update();
@@ -184,10 +185,24 @@ qreal VisualiserBars::spacing() const {
 }
 
 void VisualiserBars::setSpacing(qreal spacing) {
-    if (qFuzzyCompare(m_spacing, spacing))
+    if (qFuzzyCompare(m_spacing + 1.0, spacing + 1.0))
         return;
+
     m_spacing = spacing;
     emit spacingChanged();
+    update();
+}
+
+qreal VisualiserBars::centerGap() const {
+    return m_centerGap;
+}
+
+void VisualiserBars::setCenterGap(qreal centerGap) {
+    if (qFuzzyCompare(m_centerGap + 1.0, centerGap + 1.0))
+        return;
+
+    m_centerGap = centerGap;
+    emit centerGapChanged();
     update();
 }
 
@@ -198,6 +213,7 @@ int VisualiserBars::animationDuration() const {
 void VisualiserBars::setAnimationDuration(int duration) {
     if (m_animationDuration == duration)
         return;
+
     m_animationDuration = duration;
     emit animationDurationChanged();
 }

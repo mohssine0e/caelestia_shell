@@ -15,33 +15,37 @@ Item {
     readonly property string msg: {
         // Errors
         if (pam.fprint.state === Pam.Error)
-            return Tr.tr("Fingerprint error. Try again.");
-        if (pam.howdy.state === Pam.Error)
-            return Tr.tr("Face recognition error. Try again.");
+            return Tr.tr("FP ERROR: %1").arg(pam.fprint.message || pam.fprint.errorMessage);
+        if (pam.face.state === Pam.Error)
+            return Tr.tr("FACE ERROR: %1").arg(pam.face.message || pam.face.errorMessage);
         if (pam.state === Pam.Error)
-            return Tr.tr("Authentication error: %1").arg(pam.passwd.message);
+            return Tr.tr("PW ERROR: %1").arg(pam.lockMessage || pam.passwordErrorMessage);
 
-        // Fprint/howdy fail
+        // Fprint/face fail
         if (pam.state !== Pam.MaxTries) {
             if (pam.fprint.state === Pam.Failed)
-                return Tr.tr("Fingerprint not recognized (%1/%2)").arg(pam.fprint.tries).arg(GlobalConfig.lock.maxFprintTries);
-            if (pam.howdy.state === Pam.Failed)
-                return Tr.tr("Face not recognized (%1/%2)").arg(pam.howdy.tries).arg(GlobalConfig.lock.maxHowdyTries);
+                // TRANSLATORS: %1 = attempts used so far, %2 = maximum attempts allowed
+                return Tr.tr("Fingerprint not recognised (%1/%2). Please try again or use password.").arg(pam.fprint.tries).arg(GlobalConfig.lock.maxFprintTries);
+            if (pam.face.state === Pam.Failed)
+                // TRANSLATORS: %1 = attempts used so far, %2 = maximum attempts allowed
+                return Tr.tr("Face not recognised (%1/%2). Please try again or use password.").arg(pam.face.tries).arg(pam.face.maxTries);
         } else {
             if (pam.fprint.state === Pam.Failed)
-                return Tr.tr("Fingerprint not recognized (%1/%2)").arg(pam.fprint.tries).arg(GlobalConfig.lock.maxFprintTries);
-            if (pam.howdy.state === Pam.Failed)
-                return Tr.tr("Face not recognized (%1/%2)").arg(pam.howdy.tries).arg(GlobalConfig.lock.maxHowdyTries);
+                // TRANSLATORS: %1 = attempts used so far, %2 = maximum attempts allowed
+                return Tr.tr("Fingerprint not recognised (%1/%2). Please try again.").arg(pam.fprint.tries).arg(GlobalConfig.lock.maxFprintTries);
+            if (pam.face.state === Pam.Failed)
+                // TRANSLATORS: %1 = attempts used so far, %2 = maximum attempts allowed
+                return Tr.tr("Face not recognised (%1/%2). Please try again.").arg(pam.face.tries).arg(pam.face.maxTries);
         }
 
-        if (pam.lockMessage) // Password max tries message
+        if (pam.lockMessage) // Message from PAM, e.g. account locked
             return pam.lockMessage;
 
         // Password fail
         if (pam.state === Pam.Failed) {
             if (pam.fprint.canAttempt)
                 return Tr.tr("Incorrect password. Please try again or use fingerprint.");
-            if (pam.howdy.canAttempt)
+            if (pam.face.available && pam.face.state !== Pam.MaxTries)
                 return Tr.tr("Incorrect password. Please try again or use face.");
             return Tr.tr("Incorrect password. Please try again.");
         }
@@ -50,16 +54,16 @@ Item {
         if (pam.state === Pam.MaxTries) {
             if (pam.fprint.canAttempt)
                 return Tr.tr("Maximum password attempts reached. Please use fingerprint.");
-            if (pam.howdy.canAttempt)
+            if (pam.face.available && pam.face.state !== Pam.MaxTries)
                 return Tr.tr("Maximum password attempts reached. Please use face.");
-            if (pam.fprint.canAttempt || pam.howdy.canAttempt)
+            if (pam.fprint.available || pam.face.available)
                 return Tr.tr("Maximum attempts for all authentication methods reached.");
             return Tr.tr("Maximum password attempts reached.");
         }
-        if (pam.fprint.state === Pam.MaxTries && pam.fprint.enabled)
-            return Tr.tr("Fingerprint limit reached. Use password.");
-        if (pam.howdy.state === Pam.MaxTries && pam.howdy.enabled)
-            return Tr.tr("Face limit reached. Use password.");
+        if (pam.fprint.state === Pam.MaxTries)
+            return Tr.tr("Maximum fingerprint attempts reached. Please use password.");
+        if (pam.face.state === Pam.MaxTries)
+            return Tr.tr("Maximum face attempts reached. Please use password.");
 
         return "";
     }
