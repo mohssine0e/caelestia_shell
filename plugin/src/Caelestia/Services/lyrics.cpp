@@ -232,6 +232,13 @@ qreal Lyrics::timeForIndex(int index) const {
     return m_lines.at(index).time + m_offset;
 }
 
+qreal Lyrics::rawTimeForIndex(int index) const {
+    if (index < 0 || index >= m_lines.size()) {
+        return -1.0;
+    }
+    return m_lines.at(index).time;
+}
+
 void Lyrics::setTrack(const QString& artist, const QString& title, const QString& album, qreal duration) {
     const QString a = artist.trimmed();
     const QString t = title.trimmed();
@@ -249,6 +256,8 @@ void Lyrics::setTrack(const QString& artist, const QString& title, const QString
     scheduleLoad();
 }
 
+
+
 void Lyrics::clearTrack() {
     cancelInFlight();
     m_artist.clear();
@@ -256,6 +265,10 @@ void Lyrics::clearTrack() {
     m_album.clear();
     m_duration = 0.0;
     emit trackChanged();
+
+    m_settingFromPrefs = true;
+    setOffset(0.0);
+    m_settingFromPrefs = false;
 
     clearCandidates();
     clearLines();

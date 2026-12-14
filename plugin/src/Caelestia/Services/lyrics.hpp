@@ -51,8 +51,11 @@ public:
     [[nodiscard]] QString trackArtist() const;
     [[nodiscard]] QString trackTitle() const;
 
-    [[nodiscard]] Q_INVOKABLE int indexForTime(qreal time) const;
-    [[nodiscard]] Q_INVOKABLE qreal timeForIndex(int index) const;
+    // [[nodiscard]] Q_INVOKABLE int indexForTime(qreal time) const;
+    // [[nodiscard]] Q_INVOKABLE qreal timeForIndex(int index) const;
+    Q_INVOKABLE [[nodiscard]] qreal timeForIndex(int index) const;
+    Q_INVOKABLE [[nodiscard]] qreal rawTimeForIndex(int index) const;
+    Q_INVOKABLE [[nodiscard]] int indexForTime(qreal time) const;
     Q_INVOKABLE void setTrack(
         const QString& artist, const QString& title, const QString& album = {}, qreal duration = 0.0);
     Q_INVOKABLE void clearTrack();

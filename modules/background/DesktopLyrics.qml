@@ -55,7 +55,8 @@ Item {
         "status": root.status,
         "loadingDelayPassed": root.loadingDelayPassed,
         "lines": LyricsSource.lines,
-        "index": root.currentIndex
+        "index": root.currentIndex,
+        "offset": LyricsSource.offset
     })
     readonly property bool lyricsShown: root.overlay.visible && root.lyricsOverlayEnabled
     readonly property bool visualiserShown: root.overlay.visualiserVisible && root.musicVisualizerEnabled

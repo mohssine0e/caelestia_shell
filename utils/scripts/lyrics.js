@@ -186,7 +186,7 @@ function scaleLines(lines, factor) {
 }
 
 function hasVocalLines(lines) {
-    for (var i = 0; i < (lines ? lines.length : 0); i++) {
+    for (var i = 0; i < (lines ? linaes.length : 0); i++) {
         if (lines[i] && lines[i].text && lines[i].text.length > 0)
             return true;
     }
@@ -273,8 +273,10 @@ function overlayState(s) {
         if (lines.length === 0)
             return hidden;
         var idx = typeof s.index === "number" ? s.index : -1;
-        if (idx < 0)
-            return lines[0].time >= INTRO_NOTES_MIN_SECONDS ? { visible: true, mode: "notes" } : { visible: true, mode: "lyrics" };
+        if (idx < 0) {
+            var firstStart = lines[0].time + (Number(s.offset) || 0);
+            return firstStart >= INTRO_NOTES_MIN_SECONDS ? { visible: true, mode: "notes" } : { visible: true, mode: "lyrics" };
+        }
         if (idx >= lines.length)
             return hidden;
         if (!lines[idx].text)

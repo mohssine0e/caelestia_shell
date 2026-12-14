@@ -74,12 +74,11 @@ Singleton {
             return Logic.scaleLines(BetterLyrics.lines, BetterLyrics.timingScale);
         if (root.provider === "shell") {
             const texts = Lyrics.lyrics;
-            const off = Lyrics.offset;
             const out = [];
             for (let i = 0; i < texts.length; i++) {
                 const text = Logic.isInstrumentalMarker(texts[i]) ? "" : String(texts[i]).replace(/\u00A0/g, " ").trim();
                 out.push({
-                    "time": Lyrics.timeForIndex(i) - off,
+                    "time": Lyrics.rawTimeForIndex(i),
                     "text": text
                 });
             }
