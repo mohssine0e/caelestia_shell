@@ -131,7 +131,7 @@ Item {
         opacity: root.stateMsgShouldBeVisible && !root.msg ? 1 : 0
         color: Colours.palette.m3onSurfaceVariant
 
-        font: Tokens.font.label.small
+        font: Tokens.font.label.builders.small.weight(Font.Normal).build()
         horizontalAlignment: Qt.AlignHCenter
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         lineHeight: 1.2
@@ -157,9 +157,13 @@ Item {
         opacity: 0
         color: Colours.palette.m3error
 
-        font: Tokens.font.label.small
+        // Compact, quiet error line: medium weight at a small size reads as a
+        // hint rather than a shout, and fits one line instead of stacking.
+        font: Tokens.font.label.builders.small.weight(Font.Medium).build()
         horizontalAlignment: Qt.AlignHCenter
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        wrapMode: Text.NoWrap
+        elide: Text.ElideRight
+        maximumLineCount: 1
 
         Connections {
             function onFlashMsg(): void {

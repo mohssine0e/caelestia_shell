@@ -9,6 +9,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.modules.lock
 
 StyledRect {
     id: root
@@ -36,15 +37,10 @@ StyledRect {
         return lastKnownLayout;
     }
 
-    property bool localCapsLock: Hypr.capsLock
-    readonly property bool isCapsLockOn: localCapsLock || Hypr.capsLock
-
-    Connections {
-        target: Hypr
-        function onCapsLockChanged(): void {
-            root.localCapsLock = Hypr.capsLock;
-        }
-    }
+    // Live state from every keyboard, so no single device (or a stale local
+    // toggle) can leave the badge stuck. Some setups route keys through a
+    // virtual keyboard (e.g. keyd) that reports the lock state late or not at all.
+    readonly property bool isCapsLockOn: Hypr.capsLock || Hypr.devices.keyboards.some(kb => kb.capsLock)
 
     implicitWidth: {
         const baseW = Math.round(centerWidth * 0.85);
@@ -56,7 +52,9 @@ StyledRect {
     color: Colours.tPalette.m3surfaceContainer
     radius: Tokens.rounding.full
     border.width: 1.5
-    border.color: shakeAnim.running ? Colours.palette.m3error : Qt.alpha(Colours.palette.m3outlineVariant, 0.15)
+    // Red only while the password is actually wrong (not for caps lock).
+    readonly property bool authError: root.lock.pam.state === Pam.Failed || root.lock.pam.state === Pam.Error || root.lock.pam.state === Pam.MaxTries
+    border.color: shakeAnim.running || root.authError ? Colours.palette.m3error : Qt.alpha(Colours.palette.m3outlineVariant, 0.15)
 
     Behavior on border.color {
         CAnim {}
@@ -84,6 +82,14 @@ StyledRect {
         }
     }
 
+    Timer {
+        id: capslockRefresh
+
+        interval: 120
+        repeat: false
+        onTriggered: Hypr.extras.refreshDevices()
+    }
+
     focus: true
     onActiveFocusChanged: {
         if (!activeFocus)
@@ -103,7 +109,8 @@ StyledRect {
         }
 
         if (event.key === Qt.Key_CapsLock) {
-            root.localCapsLock = !root.localCapsLock;
+            // Re-read device state after the compositor has processed the toggle.
+            capslockRefresh.restart();
             Hypr.dispatch("global caelestia:refreshDevices");
         }
 
@@ -260,7 +267,7 @@ StyledRect {
             implicitHeight: Math.round(enterButton.implicitHeight * 0.85)
             implicitWidth: visible ? implicitHeight : 0
             radius: Tokens.rounding.full
-            color: Colours.palette.m3errorContainer
+            color: Colours.palette.m3tertiaryContainer
 
             opacity: visible ? 1 : 0
             scale: visible ? 1 : 0.85
@@ -278,7 +285,7 @@ StyledRect {
             MaterialIcon {
                 anchors.centerIn: parent
                 text: "keyboard_capslock"
-                color: Colours.palette.m3onErrorContainer
+                color: Colours.palette.m3onTertiaryContainer
                 fontStyle: Tokens.font.icon.builders.small.scale(root.centerScale * 0.9).build()
             }
         }
