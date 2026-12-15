@@ -527,7 +527,7 @@ FocusScope {
     focus: true
 
     // ── Keyboard cursor + expansion: owned by TaskNavigationController (C++) ──
-    // behaviors.txt §2: scope triple (listIndex, subIdx, nestedIdx), -1 = header.
+    // Scope triple: (listIndex, subIdx, nestedIdx), -1 = header.
     // QML feeds a structure snapshot (sizes + visibility only) and forwards
     // mutation intents; the controller is the single source of truth.
     TaskNavigationController {

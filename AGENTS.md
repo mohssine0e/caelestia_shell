@@ -16,3 +16,20 @@ Follow these rules strictly in this repository to minimize token usage and avoid
 - Batch independent searches/reads/edits in parallel.
 - Do not re-read files or re-run commands whose output is already in context.
 - Keep responses concise: lead with the file path, command, or answer.
+
+## 4. Never Trigger Auth or Lock Flows
+- Do not lock, unlock, or otherwise drive the lockscreen session, and do not
+  trigger camera/PAM authentication, without asking first. These interrupt the
+  user's work.
+- `visaged` rate-limits face auth: 5 non-matches in 60 s locks the user out for
+  5 minutes. A scripted lock attempt with nobody in front of the camera spends
+  those attempts and breaks the user's next real unlock.
+- Auth and camera behaviour can only be verified by the user. Read logs
+  afterwards instead of reproducing the flow.
+
+## 5. Tests
+- QML: `tests/run_qml_tests.sh` (needs a Qt6 `qmltestrunner`; Arch's Qt5 one
+  in `/usr/bin` cannot load Qt6 modules).
+- Python: `tests/run_python_tests.sh` (runs unittest with the repo root on
+  `PYTHONPATH`).
+- Run both after touching `services/`, `utils/scripts/`, or `modules/tasks/`.
