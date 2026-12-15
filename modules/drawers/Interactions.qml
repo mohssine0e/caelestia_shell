@@ -87,6 +87,14 @@ CustomMouseArea {
             if (Config.bar.showOnHover)
                 bar.isHovered = false;
 
+            // Dragging the bar out pins it, but the pin had no way back: only a
+            // leftward drag over the same strip cleared it, so the bar could stay
+            // visible indefinitely and survive config reloads via
+            // PersistentProperties. Leaving the screen unpins when nothing else
+            // is keeping the bar open.
+            if (!Config.bar.persistent && !popouts.hasCurrent)
+                screenState.bar = false;
+
             if (Config.sidebar.showOnHover && !sidebarShortcutActive)
                 screenState.sidebar = false;
         }
@@ -106,8 +114,10 @@ CustomMouseArea {
             return;
         }
 
-        // Show bar in non-exclusive mode on hover
-        if (!screenState.bar && Config.bar.showOnHover && x < bar.clampedWidth)
+        // Show bar in non-exclusive mode on hover. The reveal zone is wider than
+        // the bar itself so the edge is an easy target; the drag-to-pin gesture
+        // below still starts from a press, so they do not interfere.
+        if (!screenState.bar && Config.bar.showOnHover && x < Math.max(bar.clampedWidth, 120))
             bar.isHovered = true;
 
         // Show/hide bar on drag

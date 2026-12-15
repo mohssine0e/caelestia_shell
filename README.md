@@ -1,1080 +1,252 @@
-<h1 align=center>caelestia-shell</h1>
+# caelestia — my Caelestia shell fork
 
-<div align=center>
+This is my personal build of the [Caelestia](https://github.com/caelestia-dots/shell)
+Quickshell desktop shell for Hyprland. It started as a clone of upstream and still merges
+it, but most of the daily-use surface is now custom: a floating reading assistant with a
+memory system, a notes and Markdown-lesson workspace, tasks with habits and a focus timer,
+a lyrics pipeline with desktop visualisers, and a lock screen that authenticates through
+PAM (Visage face, fingerprint, password).
 
-![GitHub last commit](https://img.shields.io/github/last-commit/caelestia-dots/shell?style=for-the-badge&labelColor=101418&color=9ccbfb)
-![GitHub Repo stars](https://img.shields.io/github/stars/caelestia-dots/shell?style=for-the-badge&labelColor=101418&color=b9c8da)
-![GitHub repo size](https://img.shields.io/github/repo-size/caelestia-dots/shell?style=for-the-badge&labelColor=101418&color=d3bfe6)
-[![Ko-Fi donate](https://img.shields.io/badge/donate-kofi?style=for-the-badge&logo=ko-fi&logoColor=ffffff&label=ko-fi&labelColor=101418&color=f16061&link=https%3A%2F%2Fko-fi.com%2Fsoramane)](https://ko-fi.com/soramane)
-[![Discord invite](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscordapp.com%2Fapi%2Finvites%2FBGDCFCmMBk%3Fwith_counts%3Dtrue&query=approximate_member_count&style=for-the-badge&logo=discord&logoColor=ffffff&label=discord&labelColor=101418&color=96f1f1&link=https%3A%2F%2Fdiscord.gg%2FBGDCFCmMBk)][discord]
+The shell is QML modules plus a compiled Qt6 QML plugin, with Python standard-library
+scripts behind the assistant, memory engine, notes, lyrics and transcription. Nothing here
+runs as a service; the scripts are invoked from QML over stdin/stdout.
 
-</div>
+Configuration lives in `~/.config/caelestia/shell.json` (per-monitor overrides in
+`~/.config/caelestia/monitors/<monitor>/shell.json`); the typed keys are declared under
+`plugin/src/Caelestia/Config/`. Assistant settings live in
+`~/.config/caelestia/assistant.json`. This document describes what this fork adds and
+changes; the shell's own modules keep their usual defaults.
 
-https://github.com/user-attachments/assets/0840f496-575c-4ca6-83a8-87bb01a85c5f
+## What's custom here
 
-> [!IMPORTANT]
-> [Known issues and deferred fixes](KNOWN_ISSUES.md).
+### Assistant HUD
 
-## Components
+A single floating window, toggled anywhere with `Super+H`, built for reading and learning
+rather than chat. It captures the primary selection or the clipboard, or takes pasted
+text, and streams an answer from the configured provider (Gemini, with Groq as the
+fallback). If both fail, the HUD shows the error with a Retry and a Capture clipboard
+button instead of pretending.
 
-- Widgets: [`Quickshell`](https://quickshell.outfoxxed.me)
-- Window manager: [`Hyprland`](https://hypr.land)
-- Dots: [`caelestia`][dots-repo]
+- Preset actions on keys `1`–`5`: Translate, Explain, TL;DR, Rephrase, Examples. Key `6`
+  (or the Ask chip) binds the question bar to the current selection; `Enter` runs the
+  recommended action, `Ctrl+Enter` sends a free-form question. A free-form question also
+  works with no selection.
+- `Super+H` again closes the HUD; `Esc` backs out one level at a time (popup, profile
+  editing, history/memory/profile view, question input, then the window).
+- Answers stream in and render Markdown. Selecting text inside an answer opens an inline
+  popup with Explain, Translate, save to Notes, Copy, and a streamed result panel (capped
+  at 4,000 characters).
+- Per-answer actions: speak the answer, save it as a memory card, copy it. `Ctrl+C` copies
+  the selection, or the whole answer when nothing is selected. `Alt+S` saves the answer as
+  a memory card directly.
+- Text-to-speech uses edge-tts through a local venv, played with mpv and falling back to
+  pw-play then espeak-ng.
+- History keeps whole conversations (`chats.json`), not isolated answers: search by title,
+  content or tag, filter by tag or stars, rename, pin, delete, export a chat to Markdown
+  through `wl-copy`, and start a new chat with `Ctrl+N` or `Ctrl+L`.
+- Memory is a set of knowledge, fact and context cards with a mastery status and due
+  count. A card can be edited, deleted, enriched, or have a trap removed. Practice opens
+  a due card or a daily Gauntlet: the AI generates questions, grades typed answers, and a
+  pass at 0.85 or above promotes the card and schedules the next review with SM-2.
+- Distillation is local: recent history is turned into proposed cards, each shown with its
+  source excerpt and accepted or dismissed by you. Nothing is added to memory silently.
+- The profile view has two tabs. AI Engine & Keys sets the provider, API keys and the
+  prompt truncation limit (12k/50k/100k/200k). Developer Dossier holds the environment,
+  languages, style, bilingual notes and free-form instructions that are injected into the
+  prompt, plus a read-only view of the learner model's weakest domains and top blindspots.
+- A Personal context toggle in the footer excludes the profile, learner model, workspace and
+  memory injection from prompts. It is a per-session switch; the stored memory is untouched.
 
-## Installation
+The `assistant` IPC target exposes `trigger`, `toggle`, `setView`, `toggleQuickNote`,
+`toggleNotes` and `startGauntlet`. The HUD has its own reference in
+[`modules/assistant/README.md`](modules/assistant/README.md).
 
-> [!NOTE]
-> This repo is for Caelestia's desktop shell only. If you want installation instructions
-> for the entire dotfiles (which include this shell), head to [the main repo][dots-repo] instead.
+### Notes and lessons
 
-### Arch Linux
+`Super+/` opens a quick capture window; `Super+Shift+/` opens the review window. They are
+separate features documented below.
 
-> [!WARNING]
-> If you want to make your own changes/tweaks to the shell, do NOT edit the files installed by the AUR
-> package. Instead, follow the instructions in the [manual installation section](#manual-installation).
+### Display projection picker
 
-The shell is available from the AUR as `caelestia-shell`. You can install it with an AUR helper (recommended),
-like [`paru`](https://github.com/morganamilo/paru), or by manually downloading the PKGBUILD and running `makepkg -si`.
+`Super+P` opens a Windows-style projection picker. It detects the external monitor and
+offers PC screen only, Duplicate, Extend and Second screen only. The menu preselects the
+currently detected mode, and arrows plus `Enter` apply a mode (the selection also applies
+itself after a 1.4 s pause). The `project` IPC target exposes `toggle`, `cycle` and
+`status`.
 
-A package following the latest commit also exists as `caelestia-shell-git`. This is bleeding-edge
-and likely to be unstable/have bugs. Regular users are recommended to use the stable package (`caelestia-shell`).
+### Voice typing
 
-### Nix
+`Super+Alt+V` (or `Super+Shift+V`) toggles a one-shot voice input: `pw-record` captures,
+Groq or Gemini transcribes, the previously focused window is restored and the text pasted.
+The binding lives in the Hyprland config outside this repository.
 
-You can run the shell directly via `nix run`:
+### Bar, dashboard and tools
 
-```sh
-nix run github:caelestia-dots/shell#with-cli
+The bar carries the clock with a focus-timer popout, the dashboard has clock, media and
+performance tabs, and the shell includes the launcher, notifications, OSD, session menu,
+sidebar, utilities drawer and nexus settings hub. Wallpaper and colour scheme come from
+the `caelestia` CLI, which writes a dynamic Material 3 palette to
+`~/.local/state/caelestia/scheme.json`.
+
+## Lock screen and authentication
+
+The lock screen is a Wayland session lock (`WlSessionLock`). It shows a blurred live
+screencopy (or the wallpaper), a greeting by time of day, date, profile picture, Wi-Fi and
+battery status, and a now-playing pill whose play/pause works while locked.
+
+Authentication uses PAM:
+
+- Face recognition through Visage is the primary method (`faceAuthProvider: "Visage"`; the
+  provider also supports Howdy). It runs automatically once per lock session, on wake when
+  `triggerFaceAuthOnWake` is set, and on `Enter` with an empty password. Typing a password
+  aborts an active scan.
+- Fingerprint through fprintd is optional (`enableFprint`; currently off in my config).
+- Password always works. Errors and faillock messages appear as a single hint under the
+  input, the border turns red and shakes on a failed password, and a caps-lock badge and
+  the current keyboard layout are shown.
+
+Unlocking only happens on a successful PAM result. There is no unlock shortcut and no
+`lock.unlock` IPC function; `ipc call lock lock` and `ipc call lock isLocked` are the only
+lock functions. The power button in the corner arms a shutdown that requires the same
+authentication before it runs. `KNOWN_ISSUES.md` records the earlier unauthenticated
+unlock path and its fix.
+
+Media keys, and `Super+End` / `Super+Shift+End` for play/pause and stop, work on the lock
+screen; `playerctl` is the fallback when no shell player is active.
+
+## Media and lyrics
+
+Lyrics are fetched per track and shared by the desktop lyrics overlay and the dashboard
+media tab. Two providers run side by side, and the timed result wins:
+
+- Better Lyrics, trying TTML first and QQ/QRC second (an API key unlocks uncached
+  queries), with LRCLIB underneath using AI metadata guesses to bridge naming differences
+  and a web plain-lyrics fallback.
+- The C++ backend, whose Auto chain is local `.lrc` files, then LRCLIB, then NetEase Cloud
+  Music. The backend can be pinned from nexus settings.
+
+Local lyrics are read from `paths.lyricsDir` (default `~/Music/Lyrics`). Requests are
+debounced so one track change makes one request, results for a stale track are discarded,
+and answers are cached persistently by metadata so skipping back is instant.
+
+The desktop overlay shows the current line and the next, with a rolling transition on line
+changes and an immediate sync on seeks. During instrumentals, intros and unsynced tracks it
+shows a small dancing-notes indicator instead. Timing offset is per track: `+/-50 ms` fine
+buttons, a `+/-5 s` slider snapped to 50 ms, coarse `+/-2 s` buttons once the offset passes
+5 s, a signed millisecond readout and a reset. Speed-labelled tracks (slowed, sped up,
+nightcore) get an automatic timing scale unless you lock one.
+
+The visualisers are fed by cava over PipeWire, with capture reference-counted so it only
+runs while something is watching. The background visualiser draws mirrored bars on both
+halves of the screen, keeps a configurable gap clear for the lyric line, and fades with
+playback; it can hide while a tiled or fullscreen window covers the desktop. The dashboard
+media tab draws a rotating cookie-shaped cover with a radial spectrum around its edge. Both
+respect per-screen Lyrics and Visuals toggles, and the bar count is configurable from 10 to
+120 in nexus settings.
+
+## Tasks and focus
+
+`Super+Alt+T` opens the tasks popout. It has two pages, Tasks and Daily, switched with `Q`
+when no text field has focus.
+
+Capture syntax works in every capture and rename field:
+
+- `@45` sets a minutes estimate.
+- `#work` sets the category (first token starting with a letter, lowercased) and is removed
+  from the title.
+- `!https://…` or a bare URL sets a link; `https://` is added when no scheme is given.
+
+`/` focuses capture. `P` pins the selected task, `F2` renames it, `Enter` or `Space` toggles
+it, and the arrow keys move through task headers, subtasks and nested children (`Right` to
+drill in, `Left` or `Esc` to retract a level). Rows support copy, open link, edit, add
+subtask and a two-click delete. Parents derive their completion from their subtasks, and
+their minutes chip shows the sum. The Daily page adds build/avoid habits with per-day
+completion, a current streak flame and a best-streak trophy; the habit day rolls over at
+02:00 rather than midnight. The Tasks page also has a grouped daily-focus scratchpad.
+
+Clicking a task's minutes chip starts a focus session linked to that task. `FocusTimer`
+divides the estimate into 35-minute work phases and shows `35m/2h`-style progress; the chip
+is highlighted while linked and toggles play/pause on a second click. `Super+J` or the clock
+popout opens the timer HUD, which offers Work 35m, Break 5m and stopwatch, `+/-1` minute
+adjustment, and a draggable pill card. While a work timer runs the shell enables
+do-not-disturb and suppresses suspend and hibernate; a phase completion wakes the display,
+plays a chime, and sends a critical notification before preparing the next break or work
+phase. Timer state is not persisted across a shell restart.
+
+## Notes
+
+There are two kinds of notes: quick captures and Markdown lessons.
+
+`Super+/` opens a small capture window. Text autosaves 600 ms after typing and gets an AI
+analysis pass 2.8 s after typing stops; `Esc` saves with analysis and closes. An unfinished
+draft is mirrored to `draft_recovery.json` and restored next time. Captures are stored in a
+local SQLite database at `~/.local/share/caelestia/notes/notes.sqlite3`; notes that look
+like they contain secrets are kept local and never sent to the AI.
+
+`Super+Shift+/` opens the review window: topic pills, lesson pills, a heading index and a
+search field over topic, title and subconcept. Markdown lessons live under
+`~/.local/share/caelestia/notes/lessons` (and `.../markdown`), and the window renders prose,
+bullets, fenced code with copy, `diagram` blocks and `toolcard` blocks. The newest captures
+are also written to a read-only `Captures/Inbox` lesson. The capture database itself is not
+shown anywhere else.
+
+Ask AI and Fill gaps draft edits as proposals: each add, replace or remove is shown as a
+Before/After card that you accept or dismiss, with Accept all and Undo of the last accepted
+batch. Nothing is written until accepted, and acceptance fails if the lesson changed on
+disk since it was opened. Manual edit mode likewise refuses to save if the revision hash
+moved, the frontmatter id changed, or the content exceeds 200,000 characters. A typed topic
+generates a 2–20 lesson Markdown course. Delete moves a lesson or topic to
+`lesson_trash/<uuid>` after a two-click confirm; there is no restore action.
+
+## Development
+
+The QML plugin builds with CMake and Ninja. `fresh_build.sh` wipes the build directory,
+configures Release with prefix `/`, builds with all cores, and sudo-installs. `.envrc`
+instead sets up a Nix devshell with clang/clazy and a RelWithDebInfo build, exporting
+`QML_IMPORT_PATH` to `build/qml`. `shell.qml` hard-codes `QML_IMPORT_PATH` to this checkout's
+`build/qml`.
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build
 ```
 
-Or add it to your system configuration:
+Configuration derives the version from `git describe --tags --abbrev=0`. If the nearest tag
+is not numeric, pass `-DVERSION=` explicitly, as CI does.
 
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+Run the shell with `caelestia shell -d` (or `qs -c caelestia -n -d`). Reload with
+`caelestia shell -k ; sleep 1.5 ; caelestia shell -d`.
 
-    caelestia-shell = {
-      url = "github:caelestia-dots/shell";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-  };
-}
+Tests:
+
+```bash
+tests/run_qml_tests.sh    # Qt6 qmltestrunner; Arch's Qt5 runner in /usr/bin cannot load Qt6 modules
+tests/run_python_tests.sh # unittest discovery over tests/
+node tests/lyrics_logic.test.js
 ```
 
-For full functionality, use `caelestia-shell.packages.<system>.with-cli`, which can be added to your
-`environment.systemPackages`, `users.users.<username>.packages`, `home.packages` if using home-manager,
-or a devshell. The `default` package does not include the CLI.
-You can then run the shell with `caelestia-shell`.
-
-For home-manager, you can also use Caelestia's Home Manager module (explained in [the configuration section](#home-manager-module)), which installs and configures the shell and CLI.
-
-### Manual installation
-
-Dependencies:
-
-- [`caelestia-cli`](https://github.com/caelestia-dots/cli)
-- [`quickshell-git`](https://git.outfoxxed.me/quickshell/quickshell) - this has to be the git version, not the latest tagged version
-- `glibc`
-- `gcc-libs`
-- [`ddcutil`](https://github.com/rockowitz/ddcutil)
-- [`brightnessctl`](https://github.com/Hummer12007/brightnessctl)
-- [`libcava`](https://github.com/LukashonakV/cava)
-- [`networkmanager`](https://gitlab.freedesktop.org/NetworkManager/NetworkManager)
-- [`lm_sensors`](https://github.com/lm-sensors/lm-sensors)
-- [`aubio`](https://github.com/aubio/aubio)
-- [`libpipewire`](https://github.com/PipeWire/pipewire)
-- [`libqalculate`](https://github.com/Qalculate/libqalculate)
-- [`power-profiles-daemon`](https://gitlab.freedesktop.org/upower/power-profiles-daemon)
-- [`ttf-material-symbols-variable`](https://github.com/google/material-design-icons)
-- [`ttf-rubik-vf`](https://github.com/googlefonts/rubik)
-- [`ttf-cascadia-code-nerd`](https://github.com/ryanoasis/nerd-fonts)
-- `qt6-base`
-- `qt6-declarative`
-- `qt6-imageformats`
-- `qt6-multimedia`
-- [`qt6-m3shapes-git`](https://github.com/soramanew/m3shapes)
-- [`swappy`](https://github.com/jtheoof/swappy)
-- [`fish`](https://github.com/fish-shell/fish-shell)
-- [`bash`](https://www.gnu.org/software/bash)
-
-Build dependencies:
-
-- [`cmake`](https://gitlab.kitware.com/cmake/cmake)
-- [`ninja`](https://github.com/ninja-build/ninja)
-- `qt6-shadertools`
-
-> [!IMPORTANT]
-> The commands below (and in the "Updating" section) assume `$XDG_CONFIG_HOME` is set.
-> If it is unset, substitute it with the path to your config folder (typically `~/.config`).
-
-To install the shell manually, install all dependencies and clone this repo to `$XDG_CONFIG_HOME/quickshell/caelestia`.
-Then build and install using CMake.
-
-```sh
-cd $XDG_CONFIG_HOME/quickshell
-git clone https://github.com/caelestia-dots/shell.git caelestia
-
-cd caelestia
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/
-cmake --build build
-sudo cmake --install build
-```
-
-> [!TIP]
-> You can customise the installation location via the CMake flags `INSTALL_LIBDIR`, `INSTALL_QMLDIR`, and
-> `INSTALL_QSCONFDIR` for the libraries (e.g. the version helper), QML plugin, and Quickshell config directories
-> respectively. If you set the `INSTALL_LIBDIR` flag, the `CAELESTIA_LIB_DIR` variable must also be set to
-> the same directory in your system's environment.
->
-> For example, installing to `~/.config/quickshell/caelestia` for easy local changes:
->
-> ```sh
-> mkdir -p ~/.config/quickshell/caelestia
-> cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/ -DINSTALL_QSCONFDIR="$HOME/.config/quickshell/caelestia"
-> cmake --build build
-> sudo cmake --install build
-> sudo chown -R $USER ~/.config/quickshell/caelestia
-> ```
-
-## Usage
-
-You can start the shell by running `caelestia shell -d` (preferred) or `qs -c caelestia -n -d`.
-You may omit `-d` from the command to keep the shell attached to the current terminal if necessary,
-though you likely want it to be detached (so it doesn't close when the terminal is closed).
-
-If using the [Caelestia dotfiles][dots-repo], the shell will be autostarted on login
-via a `hl.on("hyprland.start", ...)` function in the Hyprland config.
-
-### Shortcuts/IPC
-
-All keybinds are accessible via Hyprland [global shortcuts](https://wiki.hypr.land/Configuring/Basics/Binds/#dbus-global-shortcuts).
-If using the [Caelestia dotfiles][dots-repo], the keybinds are already configured for you.
-Otherwise, the [`keybinds.lua`](https://github.com/caelestia-dots/caelestia/blob/main/hypr/hyprland/keybinds.lua#L63-L67) file
-contains an example of how to use global shortcuts.
-
-All IPC commands can be accessed via `caelestia shell ...`, for example:
-
-```sh
-caelestia shell mpris getActive trackTitle
-```
-
-You can view the list of available IPC commands by running `caelestia shell -s`.
-
-### PFP/Wallpapers
-
-The profile picture for the dashboard is read from the file `~/.face`. You can set it by clicking it in the dashboard,
-or by manually copying or symlinking your image to the path.
-
-The wallpapers for the wallpaper switcher are read from `~/Pictures/Wallpapers`
-by default. To change it, modify `paths.wallpaperDir` in `~/.config/caelestia/shell.json`.
-
-To set the wallpaper, you can type `>wallpaper` in the launcher to open the wallpaper switcher.
-Alternatively, you can also use `caelestia wallpaper -f <path_to_wallpaper>` to set the wallpaper directly.
-Use `caelestia wallpaper -h` for more info about this command.
-
-## Updating
-
-### Packaged install (AUR)
-
-If using the full dotfiles or the CLI, run `caelestia update` to perform a full system update and
-update the dots.
-Otherwise, if you installed the shell on its own, update your system using your AUR helper (e.g., `paru`).
-
-### Manual install
-
-If you installed the shell manually by cloning the repo, you can update by pulling the changes from git
-in the local checkout.
-
-For example, if you installed to `$XDG_CONFIG_HOME/quickshell/caelestia`:
-
-```sh
-cd $XDG_CONFIG_HOME/quickshell/caelestia
-git pull
-```
-
-## Configuring
-
-All configuration options belong in `~/.config/caelestia/shell.json`. This file is _not_ created by
-default; you must create it manually. Options that you omit from the config file will use their default
-values.
-
-### Per-monitor configuration
-
-You can configure per-monitor options in `~/.config/caelestia/monitors/<monitor_name>/shell.json`.
-List the names of your available monitors by running:
-
-```sh
-hyprctl monitors -j | jq -r '.[].name'
-```
-
-Options set in these files will **override** the respective options in the global config. Any options not present in
-per-monitor configs will inherit their values from the global config.
-
-For example, to automatically hide the bar on the monitor named `DP-1`:
-
-**`~/.config/caelestia/monitors/DP-1/shell.json`**
-
-```json
-{
-    "bar": {
-        "persistent": false
-    }
-}
-```
-
-> [!NOTE]
-> Not all options respect per-monitor overrides. Most notably, the following options will only read
-> from the global config, and ignore the respective option in per-monitor config files.
->
-> <details><summary>Ignored options</summary>
->
-> - `appearance`: `anim.*`, `transparency.*`
-> - `bar.tray`: `hiddenIcons`, `iconSubs`
-> - `bar.workspaces`: `ignoredTags`, `specialWorkspaceIcons`, `windowIcons`, `workspaceIcons`
-> - `dashboard`: `mediaUpdateInterval`, `resourceUpdateInterval`
-> - `general`: `apps.*`, `battery.*`, `idle.*`, `logo`
-> - `launcher`: `actionPrefix`, `actions`, `enableDangerousActions`, `favouriteApps`, `hiddenApps`, `specialPrefix`, `useFuzzy.*`, `vimKeybinds`
-> - `lock`: `enabled`, `enableFaceAuth`, `enableFprint`, `faceAuthProvider`, `maxFaceAuthTries`, `maxFprintTries`, `triggerFaceAuthOnWake`
-> - `nexus`: `networkRescanInterval`
-> - `notifs`: `actionOnClick`, `defaultExpireTimeout`, `expire`, `fullscreen`, `fullscreenExpireTimeout`
-> - `paths`: `lyricsDir`, `wallpaperDir`
-> - `services`: `audioIncrement`, `brightnessIncrement`, `clockFormat`, `dataUnits`, `defaultPlayer`, `gpuType`, `lyricsBackend`, `maxVolume`, `playerAliases`, `sensorUnits`, `smartScheme`, `visualiserBars`
-> - `utilities`: `gameMode.*`, `toasts.*`, `vpn.*`
->
-> </details>
-
-### Example configuration
-
-> [!WARNING]
-> The example configuration includes **ALL** configuration options in `shell.json`. It is
-> **not** recommended to copy and paste this entire configuration into `shell.json`,
-> as options or their default values may change across updates, resulting in a stale config.
->
-> This is meant to serve as a reference of all the available options, and you should
-> <ins>only add the ones you want to change</ins> to `shell.json`.
-
-<details><summary>Example config</summary>
-
-```json
-{
-    "enabled": true,
-    "appearance": {
-        "deformScale": 1,
-        "rounding": {
-            "scale": 1
-        },
-        "spacing": {
-            "scale": 1
-        },
-        "padding": {
-            "scale": 1
-        },
-        "font": {
-            "scale": 1,
-            "clock": "Rubik",
-            "workspaces": "Rubik",
-            "headline": {
-                "family": "GoogleSansFlex",
-                "large": {
-                    "size": 32,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "medium": {
-                    "size": 28,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "small": {
-                    "size": 24,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                }
-            },
-            "title": {
-                "family": "GoogleSansFlex",
-                "large": {
-                    "size": 22,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "medium": {
-                    "size": 16,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "small": {
-                    "size": 14,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                }
-            },
-            "body": {
-                "family": "GoogleSansFlex",
-                "large": {
-                    "size": 16,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "medium": {
-                    "size": 14,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "small": {
-                    "size": 12,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                }
-            },
-            "label": {
-                "family": "GoogleSansFlex",
-                "large": {
-                    "size": 14,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "medium": {
-                    "size": 12,
-                    "weight": 500,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                },
-                "small": {
-                    "size": 11,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": { "ROND": 25 }
-                }
-            },
-            "mono": {
-                "family": "CaskaydiaCove NF",
-                "large": {
-                    "size": 16,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                },
-                "medium": {
-                    "size": 14,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                },
-                "small": {
-                    "size": 12,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                }
-            },
-            "icon": {
-                "family": "Material Symbols Rounded",
-                "extraLarge": {
-                    "size": 36,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                },
-                "large": {
-                    "size": 24,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                },
-                "medium": {
-                    "size": 18,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                },
-                "small": {
-                    "size": 15,
-                    "weight": 400,
-                    "italic": false,
-                    "vaxes": {}
-                }
-            }
-        },
-        "anim": {
-            "durations": {
-                "scale": 1
-            }
-        },
-        "transparency": {
-            "enabled": false,
-            "base": 0.85,
-            "layers": 0.4
-        }
-    },
-    "general": {
-        "logo": "",
-        "showOverFullscreen": false,
-        "mediaGifSpeedAdjustment": 300,
-        "sessionGifSpeed": 0.7,
-        "apps": {
-            "terminal": ["foot"],
-            "audio": ["pwvucontrol"],
-            "playback": ["mpv"],
-            "explorer": ["thunar"]
-        },
-        "idle": {
-            "lockBeforeSleep": true,
-            "inhibitWhenAudio": true,
-            "inhibitWhenCharging": false,
-            "timeouts": [
-                {
-                    "timeout": 180,
-                    "idleAction": "lock",
-                    "inhibitWhenAudio": false,
-                    "inhibitWhenCharging": false,
-                    "respectInhibitors": true
-                },
-                {
-                    "timeout": 300,
-                    "idleAction": "dpms off",
-                    "returnAction": "dpms on"
-                },
-                {
-                    "timeout": 600,
-                    "idleAction": ["suspendThenHibernate"]
-                }
-            ]
-        },
-        "battery": {
-            "warnLevels": [
-                {
-                    "level": 20,
-                    "title": "Low battery",
-                    "message": "You might want to plug in a charger",
-                    "icon": "battery_android_frame_2"
-                },
-                {
-                    "level": 10,
-                    "title": "Did you see the previous message?",
-                    "message": "You should probably plug in a charger <b>now</b>",
-                    "icon": "battery_android_frame_1"
-                },
-                {
-                    "level": 5,
-                    "title": "Critical battery level",
-                    "message": "PLUG THE CHARGER RIGHT NOW!!",
-                    "icon": "battery_android_alert",
-                    "critical": true
-                }
-            ],
-            "criticalLevel": 3
-        }
-    },
-    "background": {
-        "enabled": true,
-        "wallpaperEnabled": true,
-        "desktopClock": {
-            "enabled": false,
-            "scale": 1.0,
-            "position": "bottom-right",
-            "invertColors": false,
-            "background": {
-                "enabled": false,
-                "opacity": 0.7,
-                "blur": true
-            },
-            "shadow": {
-                "enabled": true,
-                "opacity": 0.7,
-                "blur": 0.4
-            }
-        },
-        "visualiser": {
-            "enabled": false,
-            "autoHide": true,
-            "blur": false,
-            "rounding": 1,
-            "spacing": 1,
-            "centerGap": 0.2
-        }
-    },
-    "bar": {
-        "persistent": true,
-        "showOnHover": true,
-        "dragThreshold": 20,
-        "scrollActions": {
-            "workspaces": true,
-            "volume": true,
-            "brightness": true
-        },
-        "popouts": {
-            "activeWindow": true,
-            "tray": true,
-            "statusIcons": true
-        },
-        "workspaces": {
-            "shown": 5,
-            "activeIndicator": true,
-            "occupiedBg": false,
-            "showUnoccupied": true,
-            "perMonitor": true,
-            "showWindows": true,
-            "showWindowsOnSpecialWorkspaces": true,
-            "maxWindowIcons": 5,
-            "activeTrail": false,
-            "displayType": "shapes",
-            "specialDisplayType": "icons",
-            "label": "  ",
-            "occupiedLabel": "󰮯",
-            "activeLabel": "󰮯",
-            "capitalisation": "preserve",
-            "workspaceIcons": [],
-            "specialWorkspaceIcons": [
-                {
-                    "name": "special",
-                    "icon": "star"
-                },
-                {
-                    "name": "communication",
-                    "icon": "forum"
-                },
-                {
-                    "name": "music",
-                    "icon": "music_cast"
-                },
-                {
-                    "name": "todo",
-                    "icon": "checklist"
-                },
-                {
-                    "name": "sysmon",
-                    "icon": "monitor_heart"
-                }
-            ],
-            "ignoredTags": ["hide_in_bar", "xwl_popup"],
-            "windowIcons": [
-                {
-                    "regex": "steam(_app_(default|[0-9]+))?",
-                    "icon": "sports_esports"
-                }
-            ]
-        },
-        "activeWindow": {
-            "compact": false,
-            "inverted": false,
-            "showOnHover": true
-        },
-        "tray": {
-            "background": false,
-            "recolour": false,
-            "compact": false,
-            "iconSubs": [],
-            "hiddenIcons": []
-        },
-        "clock": {
-            "background": false,
-            "showDate": false,
-            "showIcon": true
-        },
-        "statusIcons": [
-            {
-                "id": "lockStatus",
-                "enabled": true
-            },
-            {
-                "id": "audio",
-                "enabled": false
-            },
-            {
-                "id": "microphone",
-                "enabled": false
-            },
-            {
-                "id": "kbLayout",
-                "enabled": false
-            },
-            {
-                "id": "network",
-                "enabled": true
-            },
-            {
-                "id": "bluetooth",
-                "enabled": true
-            },
-            {
-                "id": "battery",
-                "enabled": true
-            }
-        ],
-        "entries": [
-            {
-                "id": "logo",
-                "enabled": true
-            },
-            {
-                "id": "workspaces",
-                "enabled": true
-            },
-            {
-                "id": "spacer",
-                "enabled": true
-            },
-            {
-                "id": "activeWindow",
-                "enabled": true
-            },
-            {
-                "id": "spacer",
-                "enabled": true
-            },
-            {
-                "id": "tray",
-                "enabled": true
-            },
-            {
-                "id": "clock",
-                "enabled": true
-            },
-            {
-                "id": "statusIcons",
-                "enabled": true
-            },
-            {
-                "id": "power",
-                "enabled": true
-            }
-        ],
-        "excludedScreens": []
-    },
-    "border": {
-        "thickness": 10,
-        "rounding": 25,
-        "smoothing": 20,
-        "screenRounding": 0
-    },
-    "dashboard": {
-        "enabled": true,
-        "showOnHover": true,
-        "showDashboard": true,
-        "showMedia": true,
-        "showPerformance": true,
-        "mediaUpdateInterval": 500,
-        "resourceUpdateInterval": 1000,
-        "dragThreshold": 50,
-        "performance": {
-            "showBattery": true,
-            "showGpu": true,
-            "showCpu": true,
-            "showMemory": true,
-            "showStorage": true,
-            "showNetwork": true
-        }
-    },
-    "launcher": {
-        "enabled": true,
-        "showOnHover": false,
-        "maxShown": 7,
-        "maxWallpapers": 9,
-        "specialPrefix": "@",
-        "actionPrefix": ">",
-        "enableDangerousActions": false,
-        "dragThreshold": 50,
-        "vimKeybinds": false,
-        "favouriteApps": [],
-        "hiddenApps": [],
-        "useFuzzy": {
-            "apps": false,
-            "actions": false,
-            "schemes": false,
-            "variants": false,
-            "wallpapers": false
-        },
-        "actions": [
-            {
-                "name": "Calculator",
-                "icon": "calculate",
-                "description": "Do simple math equations (powered by Qalc)",
-                "command": ["autocomplete", "calc"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Scheme",
-                "icon": "palette",
-                "description": "Change the current colour scheme",
-                "command": ["autocomplete", "scheme"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Wallpaper",
-                "icon": "image",
-                "description": "Change the current wallpaper",
-                "command": ["autocomplete", "wallpaper"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Variant",
-                "icon": "colors",
-                "description": "Change the current scheme variant",
-                "command": ["autocomplete", "variant"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Random",
-                "icon": "casino",
-                "description": "Switch to a random wallpaper",
-                "command": ["caelestia", "wallpaper", "-r"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Light",
-                "icon": "light_mode",
-                "description": "Change the scheme to light mode",
-                "command": ["setMode", "light"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Dark",
-                "icon": "dark_mode",
-                "description": "Change the scheme to dark mode",
-                "command": ["setMode", "dark"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Shutdown",
-                "icon": "power_settings_new",
-                "description": "Shutdown the system",
-                "command": ["poweroff"],
-                "enabled": true,
-                "dangerous": true
-            },
-            {
-                "name": "Reboot",
-                "icon": "cached",
-                "description": "Reboot the system",
-                "command": ["reboot"],
-                "enabled": true,
-                "dangerous": true
-            },
-            {
-                "name": "Logout",
-                "icon": "exit_to_app",
-                "description": "Log out of the current session",
-                "command": ["logout"],
-                "enabled": true,
-                "dangerous": true
-            },
-            {
-                "name": "Lock",
-                "icon": "lock",
-                "description": "Lock the current session",
-                "command": ["loginctl", "lock-session"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Sleep",
-                "icon": "bedtime",
-                "description": "Suspend then hibernate",
-                "command": ["suspendThenHibernate"],
-                "enabled": true,
-                "dangerous": false
-            },
-            {
-                "name": "Settings",
-                "icon": "settings",
-                "description": "Configure the shell",
-                "command": ["caelestia", "shell", "nexus", "open"],
-                "enabled": true,
-                "dangerous": false
-            }
-        ]
-    },
-    "lock": {
-        "enabled": true,
-        "hidden": false,
-        "useWallpaper": false,
-        "recolourLogo": true,
-        "enableFprint": true,
-        "maxFprintTries": 3,
-        "enableFaceAuth": true,
-        "faceAuthProvider": "Howdy",
-        "maxFaceAuthTries": 3,
-        "triggerFaceAuthOnWake": true,
-        "hideNotifs": false,
-        "enableSessionControls": true
-    },
-    "nexus": {
-        "wallpapersPerRow": 4,
-        "networkRescanInterval": 15000
-    },
-    "notifs": {
-        "expire": true,
-        "fullscreen": "On",
-        "defaultExpireTimeout": 5000,
-        "fullscreenExpireTimeout": 2000,
-        "clearThreshold": 0.3,
-        "expandThreshold": 20,
-        "actionOnClick": false,
-        "groupPreviewNum": 3,
-        "openExpanded": false
-    },
-    "osd": {
-        "enabled": true,
-        "showOnHover": true,
-        "hideDelay": 2000,
-        "enableBrightness": true,
-        "enableMicrophone": false
-    },
-    "services": {
-        "sensorUnits": "Celsius",
-        "dataUnits": "Binary",
-        "clockFormat": "Auto",
-        "gpuType": "Auto",
-        "visualiserBars": 60,
-        "audioIncrement": 0.1,
-        "brightnessIncrement": 0.1,
-        "maxVolume": 1.0,
-        "smartScheme": true,
-        "defaultPlayer": "Spotify",
-        "playerAliases": [
-            { "from": "com.github.th_ch.youtube_music", "to": "YT Music" }
-        ],
-        "lyricsBackend": "Auto"
-    },
-    "session": {
-        "enabled": true,
-        "dragThreshold": 30,
-        "vimKeybinds": false,
-        "icons": {
-            "logout": "logout",
-            "shutdown": "power_settings_new",
-            "hibernate": "downloading",
-            "reboot": "cached"
-        },
-        "commands": {
-            "logout": ["logout"],
-            "shutdown": ["poweroff"],
-            "hibernate": ["hibernate"],
-            "reboot": ["reboot"]
-        }
-    },
-    "sidebar": {
-        "enabled": true,
-        "showOnHover": false,
-        "minHoverThreshold": 200,
-        "dragThreshold": 80
-    },
-    "utilities": {
-        "enabled": true,
-        "showOnHover": true,
-        "maxToasts": 4,
-        "toasts": {
-            "fullscreen": "off",
-            "configLoaded": true,
-            "chargingChanged": true,
-            "gameModeChanged": true,
-            "dndChanged": true,
-            "audioOutputChanged": true,
-            "audioInputChanged": true,
-            "capsLockChanged": true,
-            "numLockChanged": true,
-            "kbLayoutChanged": true,
-            "kbLimit": true,
-            "vpnChanged": true,
-            "nowPlaying": false
-        },
-        "vpn": {
-            "enabled": false,
-            "provider": [
-                {
-                    "name": "wireguard",
-                    "interface": "your-connection-name",
-                    "displayName": "Wireguard (Your VPN)",
-                    "enabled": false
-                }
-            ]
-        },
-        "quickToggles": [
-            {
-                "id": "wifi",
-                "enabled": true
-            },
-            {
-                "id": "bluetooth",
-                "enabled": true
-            },
-            {
-                "id": "mic",
-                "enabled": true
-            },
-            {
-                "id": "settings",
-                "enabled": true
-            },
-            {
-                "id": "gameMode",
-                "enabled": true
-            },
-            {
-                "id": "dnd",
-                "enabled": true
-            },
-            {
-                "id": "vpn",
-                "enabled": false
-            }
-        ],
-        "gameMode": {
-            "options": {
-                "animations:enabled": 0,
-                "decoration:blur:enabled": 0,
-                "decoration:shadow:enabled": 0,
-                "decoration:rounding": 0,
-                "general:gaps_in": 0,
-                "general:gaps_out": 0,
-                "general:border_size": 1,
-                "general:allow_tearing": 1
-            }
-        }
-    },
-    "paths": {
-        "wallpaperDir": "~/Pictures/Wallpapers",
-        "lyricsDir": "~/Music/lyrics/",
-        "sessionGif": "root:/assets/kurukuru.gif",
-        "mediaGif": "root:/assets/bongocat.gif",
-        "noNotifsPic": "root:/assets/dino.png",
-        "lockNoNotifsPic": "root:/assets/dino.png"
-    }
-}
-```
-
-</details>
-
-### Advanced configuration
-
-> [!CAUTION]
-> Do NOT change any of these options unless you know what you are doing. These options control the
-> tokens used internally within the shell, and can cause visual issues if modified incorrectly.
-> The available options may change or be removed without notice across versions.
-
-A separate `~/.config/caelestia/shell-tokens.json` file allows editing the internal tokens without
-touching the source code of the shell. These tokens affect the dimensions and appearance of visual elements,
-including individual rounding, spacing, padding, font size, animation durations and curves, and the sizes of
-certain components. The appearance scale values in `shell.json` are multiplied against these base
-token values to produce the final computed values.
-
-Per-monitor token overrides are also available at
-`~/.config/caelestia/monitors/<monitor_name>/shell-tokens.json`.
-
-### Home Manager Module
-
-For NixOS users, a Home Manager module is also available.
-
-<details><summary><code>home.nix</code></summary>
-
-```nix
-programs.caelestia = {
-  enable = true;
-  systemd = {
-    enable = false; # if you prefer starting from your compositor
-    target = "graphical-session.target";
-    environment = [];
-  };
-  settings = {
-    bar.statusIcons = [
-      { id = "lockStatus"; enabled = true; }
-      { id = "network"; enabled = true; }
-      { id = "bluetooth"; enabled = true; }
-      { id = "battery"; enabled = false; }
-    ];
-    paths.wallpaperDir = "~/Images";
-  };
-  cli = {
-    enable = true; # Also add caelestia-cli to path
-    settings = {
-      theme.enableGtk = false;
-    };
-  };
-};
-```
-
-The module automatically adds the shell to the path with **full functionality**. The CLI is not required; however, you can enable and configure it.
-
-</details>
-
-## FAQ
-
-### Need help or support?
-
-You can join the Caelestia Discord server for assistance and discussion [here][discord].
-
-### I want to make my own changes to the Hyprland config!
-
-Check out the configuring section on the [dots repo](https://github.com/caelestia-dots/caelestia#configuring).
-
-### I want to make my own changes to other stuff!
-
-See the [manual installation](#manual-installation) section for the corresponding repo.
-
-### I want to disable \_\_\_ feature!
-
-Please read the [configuring](#configuring) section.
-If there is no corresponding option, make a [feature request](https://github.com/caelestia-dots/shell/issues/new?template=feature.yml).
-
-### How do I make my colour scheme change to match my wallpaper?
-
-Set a wallpaper via `>wallpaper` in the launcher or `caelestia wallpaper`, and set the scheme to the dynamic scheme via
-`>scheme` in the launcher or `caelestia scheme set`, e.g.:
-
-```sh
-caelestia wallpaper -f <path_to_wallpaper>
-caelestia scheme set -n dynamic
-```
-
-### My wallpapers aren't showing up in the launcher!
-
-The launcher pulls wallpapers from `~/Pictures/Wallpapers` by default. You can change this in the config. Additionally,
-the launcher only shows an odd number of wallpapers at one time. If you only have 2 wallpapers, consider getting more
-(or just putting one).
+The QML suites cover lyrics only. Run both suites after touching `services/`,
+`utils/scripts/` or `modules/tasks/`. `AGENTS.md` holds the working rules for agents in this
+repository (no builds unless asked, no full log dumps, never drive lock/PAM/face auth).
+
+`docs/` is gitignored and holds local design records; `audits/` holds dated tracked audits;
+`KNOWN_ISSUES.md` records confirmed issues with status and verification; `COLOR_SYSTEM.md`
+explains the dynamic Material 3 palette and the rules for using roles instead of hex values.
+
+## Tracking upstream
+
+This fork merges [caelestia-dots/shell](https://github.com/caelestia-dots/shell) and keeps
+the upstream installation, Nix packaging and configuration reference valid. It is not
+upstream, and upstream support channels do not apply to the custom modules here. When
+reporting a bug in the custom code, report it against this repository.
+
+The compiled plugin, QML modules and the shell runtime depend on
+[Quickshell](https://quickshell.outfoxxed.me) and [Hyprland](https://hypr.land).
 
 ## Credits
 
-Thanks to the Hyprland Discord community (especially the homies in #rice-discussion) for all the help and suggestions
-for improving these dots!
-
-A special thanks to [@outfoxxed](https://github.com/outfoxxed) for making Quickshell and the effort put into fixing issues
-and implementing various feature requests.
-
-Another special thanks to [@end_4](https://github.com/end-4) for his [config](https://github.com/end-4/dots-hyprland)
-which helped me a lot with learning how to use Quickshell.
-
-Finally, another thank you to all the configs I took inspiration from (only one for now):
-
-- [Axenide/Ax-Shell](https://github.com/Axenide/Ax-Shell)
-
-## Stonks 📈
-
-<a href="https://www.star-history.com/#caelestia-dots/shell&Date">
-    <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=caelestia-dots/shell&type=Date&theme=dark" />
-        <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=caelestia-dots/shell&type=Date" />
-        <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=caelestia-dots/shell&type=Date" />
-    </picture>
-</a>
-
-[dots-repo]: https://github.com/caelestia-dots/caelestia
-[discord]: https://caelestiashell.com/discord
+The shell, its design and the original modules are by
+[caelestia-dots](https://github.com/caelestia-dots). Quickshell is by
+[@outfoxxed](https://github.com/outfoxxed). Hyprland is by its contributors. Upstream's
+credit to [@end_4](https://github.com/end-4) and
+[Axenide/Ax-Shell](https://github.com/Axenide/Ax-Shell) for inspiration still applies.

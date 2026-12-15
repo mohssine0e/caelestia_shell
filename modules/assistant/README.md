@@ -1,119 +1,83 @@
-# Assistant HUD (Reading & Learning Companion)
+# Assistant HUD
 
-A fast, floating AI assistant heads-up display built for Caelestia on Quickshell and Hyprland. Designed for reading comprehension, research, language translation, and quick querying without breaking your workflow.
+A floating reading and learning companion for this shell. `Super+H` toggles it from
+anywhere; the same window switches between the assistant, history, memory and profile
+views.
 
----
+## Capture and answering
 
-## 🚀 Key Features & Functionalities
+The snippet card takes the primary selection or clipboard (`wl-paste -p`, falling back to
+`wl-paste`), or text pasted by hand. Only text is captured. Auto-capture is off by default;
+the paste button on the card turns clipboard listening on and off for the session.
 
-### 1. Smart Text Capture & Clipboard Controls
-- **Instant Clipboard Capture**: Automatically pulls selected text (`wl-paste -p`) with clipboard fallback (`wl-paste`).
-- **Text-Only Filtering**: Excludes images and screenshots from accidental capture (`--type text`).
-- **Character Safeguard**: Configurable truncation limit (default 12,000 chars, provider-aware ceiling up to 100k/200k) with a dynamic compact badge (e.g., `Truncated (12k)`). Truncation applies only to the LLM prompt payload, preserving the user's full snippet preview in the HUD.
-- **Free / Clear Snippet (`clear` button)**: Empties the captured snippet card without clearing the active answer. Thanks to `lastSeenClipboard` tracking, background polling won't re-capture the same text until you copy something genuinely new.
-- **Clipboard Sync Toggle (`content_paste` / `content_paste_off`)**: One-click toggle to freeze/pause clipboard listening. When paused, copying or selecting text in other applications will not alter the HUD's current snippet.
+The snippet is sent to `scripts/assistant_api.py` over a JSON line on stdin, and the answer
+streams back as JSON start/chunk/done/error events. The configured provider is tried first
+and the other second; if both fail the HUD shows the error with Retry and Capture
+clipboard. Long snippets are truncated to the configured limit (12k, 50k, 100k or 200k,
+capped by the provider ceiling) for the prompt only; the preview keeps the full text.
+Selection explain and translate are capped at 4,000 characters in both the UI and the
+backend.
 
-### 2. Live Streaming AI Responses
-- **Fast SSE Streaming**: Powered by `scripts/assistant_api.py` using Server-Sent Events (`streamGenerateContent?alt=sse` on Gemini 2.0 Flash / Groq).
-- **Sub-300ms First Token**: Text streams line-by-line via Quickshell's native `SplitParser` for an instant, responsive reading experience.
-- **In-Flight Cancellation**: Closing the HUD with `Esc` or clicking another action kills the active backend process immediately, preventing stale responses from flashing later.
+Markdown renders with selectable text. Selecting part of an answer opens a popup with
+Explain, Translate, save to Notes, Copy and a streamed result panel. Answers can be spoken
+with edge-tts (mpv, then pw-play, then espeak-ng), copied, or saved as a memory card.
 
-### 3. Preserved Context & Stable Results
-- **Persistent View**: When new text is copied or highlighted, the **previous result stays intact** on screen so you never lose your reading position.
-- **On-Demand Regeneration**: The result area only clears and starts synthesizing when you actively click an action (1–5) or submit a custom question.
+## Keys
 
-### 4. Native Typography, Formatting & TTS
-- **Pure English with Smart Glosses**: Answers and explanations are written in pure, fluent English. When difficult or advanced English terms are introduced, their Arabic translations are concisely annotated in parentheses (e.g. `ubiquitous (واسع الانتشار)`).
-- **Native Markdown Rendering**: Built using fast, reliable QtQuick `TextEdit` (`MarkdownText`) with full mouse and keyboard selection support.
-- **Audio Pronunciation (TTS)**: Built-in local Text-to-Speech via `espeak-ng`. Click the speaker (`volume_up`) icon to listen to Arabic and English pronunciation directly from the HUD or history cards.
-- **Mouse Drag Selection & Smart Copy**: Highlight any specific sentence, word, or paragraph to copy only your selection, or click the footer button to copy the entire response.
-- **Automatic RTL Support**: Dynamically detects Arabic characters and right-aligns text blocks for natural reading.
-
-### 5. Memory & History (Modular Architecture & Single-Item Accordion)
-- **Modular Component Architecture**: Extracted into focused QML components (`HistorySearchBar.qml`, `HistoryAccordionList.qml`, `HistoryItemCard.qml`).
-- **Smooth Single-Item Expansion**: Enforces single-item expansion across the history accordion—expanding card B automatically collapses card A to keep scrolling predictable.
-- **In-Place View Flip**: Click the `history` icon in the header (or press `H`) to flip between Assistant and History views inside the same window without extra popups.
-- **Zero Cost on Save**: Every completed action or question is automatically saved to local storage (`~/.config/caelestia/assistant_history.json`) with zero LLM token consumption.
-- **Per-Item Actions**:
-  - **TTS Audio (🔊)**: Pronounce stored answers.
-  - **Star (★)**: Bookmark key responses for quick filtering.
-  - **Copy Answer**: Instant clipboard copy with visual feedback.
-  - **Re-Open**: Restores the prompt and answer back into the active Assistant view.
-  - **Delete (Trash)**: Removes the item from history storage.
-- **On-Demand AI Organize (`auto_awesome`)**:
-  - Runs strictly when the user clicks the organize icon.
-  - LLM categorizes all queries into concise semantic tags (e.g. `#python`, `#regex`, `#arabic-vocab`, `#errors`).
-  - Dynamic tag filter chips bar at top (`All`, `Starred`, and dynamic AI tags).
-- **Search & Tag Deletion**:
-  - Integrated search box (`/` shortcut) filtering queries, answers, snippet text, and tags in real time.
-  - Global tag deletion via the tag bar and item-level tag removal on expanded cards.
-
-### 6. Developer Dossier (`assistant_profile.json`)
-- **Dedicated Personalization**: Maintains a compact, editable user profile (~30–40 tokens injected into system instructions) matching your OS, tools, coding style, and languages.
-- **HUD Dossier View (`badge` icon)**: Flip into the Dossier view inside the same window to see what the assistant knows about you and when it was last updated.
-- **Safe AI Proposals (Never Silently Overwrites)**: When running AI Organize, the model proposes profile updates based on your recent activity. A prominent banner displays the diff with **`[Accept Changes]`** and **`[Discard]`** buttons. The active profile remains untouched until you explicitly accept.
-- **Direct Editing & Reset**: Click the `edit` button to modify any field directly (Environment, Languages, Coding Style, Bilingual Preferences, Custom Directives) or `restart_alt` to restore clean defaults.
-
-### 7. Dual-Mode Input (Context-Bound & Standalone)
-- **Preset Quick Actions (1–5)**:
-  1. **Translate**: Auto-translates foreign text to Arabic (or English if the source text is Arabic).
-  2. **Explain**: Breaks down difficult terms, jargon, or concepts in plain, beginner-friendly terms.
-  3. **TL;DR**: Extracts core takeaways and high-level summaries into concise bullet points.
-  4. **Rephrase**: Rewrites the text in a clearer, more polished tone.
-  5. **Examples**: Generates practical, real-world examples and use-cases.
-- **Custom Question Bar**:
-  - Contextual: Ask specific follow-ups about the captured text (e.g. *"What does paragraph 2 imply?"*).
-  - Standalone: Ask questions independently even when no text is selected (e.g. *"What is the capital of Iceland?"*). The assistant answers directly without demanding prior selection.
-
-### 7. High-Threshold Local Recall & "Forget This" Exclusion Toggle
-- **Zero-Token Local Context Matching**: When you ask a question or process text, the assistant examines your past history locally (0 tokens, pure Python standard library regex & set math) to check if you previously solved a closely related technical problem.
-- **Domain Code Token Heuristic (No Naive Word Lists)**:
-  - Avoids false recall by strictly extracting domain symbols: PascalCase (`FileView`, `SplitParser`), camelCase (`selectedText`), snake_case (`save_history`), qualified dot-notation (`Qt.palette`), uppercase constants (`SIGSEGV`), and CLI flags (`--type`).
-  - Strict qualification criteria:
-    - $\ge 2$ shared technical code tokens, OR
-    - $1$ shared code token + Jaccard similarity $\ge 0.40$ (on non-stopword keywords), OR
-    - Jaccard similarity $\ge 0.65$ with $\ge 3$ shared keywords.
-- **"Forget This" Exclusion Toggle (`visibility` / `visibility_off`)**:
-  - Every history item features an exclusion toggle button on both the summary row and the expanded card footer.
-  - Toggling an item to **"Excluded from AI context"** immediately prevents it from ever being recalled or injected as context for future queries.
-  - Excluded cards visually reflect their state with subtle warning borders and dedicated status pills.
-- **HUD Transparency Attribution Badge**:
-  - Whenever past context is injected into a query, the HUD renders an attribution pill above the response: `Context recalled from: "<title>"`.
-  - Includes a 1-click dismiss button (`close`) so the user always has full visibility and control over what influenced the answer.
-
-### 8. Performance, Error Recovery & UI Engine Controls
-- **Instant Cache**: Identical queries (action + snippet) are cached in memory for zero-latency instant switching.
-- **Categorized Error Badges & 1-Click Retry**: Differentiates between API key errors (`vpn_key`), network timeouts (`wifi_off`), rate limits (`hourglass_empty`), and missing text (`content_paste_off`). Includes a prominent **`[Retry]`** button and a **`[Capture Clipboard]`** helper to quickly recover without retyping.
-- **On-HUD Engine & Safeguard Controls**: Switch between preferred providers (`Gemini Flash` / `Groq Llama 3.3`) and configure character truncation limits (`12k`, `50k`, `100k`, `200k`) directly within the HUD setup view and Developer Dossier without editing JSON files manually.
-- **On-HUD Key Configuration**: Built-in credential inputs to set Gemini or Groq keys with immediate validation.
-
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut | Action |
+| Key | Action |
 | :--- | :--- |
-| `Super + H` | Toggle the Assistant HUD open / closed |
-| `1` – `5` | Trigger preset action (Translate, Explain, TL;DR, Rephrase, Examples) |
-| `/` | Immediately focus the custom question bar |
-| `Enter` | Submit custom question from the question bar |
-| `Ctrl + C` | Copy highlighted text (or full response if none highlighted) |
-| `Esc` | Flip back to assistant view (from history), deselect text, or dismiss HUD |
+| `1`–`5` | Translate, Explain, TL;DR, Rephrase, Examples |
+| `6` | Bind Ask to the selection and focus the question bar |
+| `Enter` | Run the recommended action on the selection |
+| `Ctrl+Enter` | Send the free-form question |
+| `Ctrl+N` / `Ctrl+L` | Start a new chat |
+| `Alt+S` | Save the current answer as a memory card |
+| `Ctrl+C` | Copy the selection, otherwise the whole answer |
+| `/` | Focus the question bar, or search in the memory view |
+| `Esc` | Close the popup, leave profile editing, return to the assistant view, clear the question, or close the HUD |
 
----
+## Views
 
-## 📝 Configuration & Storage
+The header switches between assistant, history, memory and profile. Memory holds an inner
+challenge view for the Gauntlet.
 
-- **Config Path**: `~/.config/caelestia/assistant.json`
-- **Schema**:
-```json
-{
-  "gemini_api_key": "YOUR_GEMINI_KEY",
-  "groq_api_key": "YOUR_GROQ_KEY",
-  "preferred_provider": "gemini",
-  "max_chars": 12000
-}
-```
-- **History Storage**: `~/.config/caelestia/assistant_history.json`
-- **Backend Script**: `scripts/assistant_api.py` (pure Python standard library: `urllib.request`, `json`, `sys`, `time` — zero `pip` dependencies required).
+- History lists saved conversations from `chats.json`. It supports search by title, content
+  and tag, tag chips, a starred filter, rename, pin, delete, Markdown export through
+  `wl-copy`, and New Chat.
+- Memory lists knowledge, fact and context cards with mastery status, due count, search,
+  edit, delete, per-card trap removal, enrich, and Practice, which starts a due card or the
+  daily Gauntlet. Distillation turns recent history into proposals; each proposal is shown
+  with its source excerpt and must be accepted or dismissed before it becomes a card.
+- Profile has two tabs: AI Engine & Keys (provider, API keys, truncation limit) and
+  Developer Dossier (environment, languages, style, bilingual notes, custom notes, reset and
+  save), plus a read-only learner model showing weakest domains and top blindspots.
 
+Personal context is a footer toggle. While it is off, prompts exclude the profile, learner
+model, workspace and memory injection; the stored memory file is not modified.
+
+## Gauntlet
+
+Practice generates multi-tier questions per card, takes typed answers, and grades them with
+a verdict, score, strengths and blindspots. A card is promoted to mastered only on a pass at
+0.85 or above; the answer is compressed, personal traps are recorded, and the next review is
+scheduled with SM-2.
+
+## IPC
+
+The `assistant` target exposes `trigger()`, `toggle()`, `setView(view)`,
+`toggleQuickNote()`, `toggleNotes()` and `startGauntlet(cardId)`.
+
+## Configuration
+
+`~/.config/caelestia/assistant.json` holds `primary` (gemini or groq), `max_chars`,
+`tts_voice_en`, `tts_voice_ar`, `tts_voice_fr` and `credential_backend`. Keys are resolved
+in this order: `GEMINI_API_KEY` / `GROQ_API_KEY` environment variables, secret-tool, a
+private `assistant_secrets.json` (mode 0600), then the legacy key fields in
+`assistant.json`.
+
+State files in `~/.config/caelestia`: `assistant_history.json`, `chats.json`,
+`assistant_memory.json`, `assistant_memory_proposals.json`, `assistant_profile.json` and
+`learner_profile.json`. Memory writes are debounced and written atomically with a backup.
+
+`assistant_api.py`, `assistant_common.py` and `memory_engine.py` use only the Python
+standard library. The TTS script expects edge-tts in the local venv.

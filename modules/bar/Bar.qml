@@ -89,36 +89,16 @@ ColumnLayout {
     function handleWheel(y: real, angleDelta: point): void {
         const ch = childAt(width / 2, y) as EntryWrapper;
         if (ch?.entryId === "workspaces" && Config.bar.scrollActions.workspaces) {
-            // Workspace scroll (strictly clamped between 1 and 9)
+            // Workspace scroll: upstream behaviour, relative move through workspaces.
             const mon = Hypr.monitorFor(screen);
             if (!mon || angleDelta.y === 0)
                 return;
 
             const specialWs = Hypr.specialWorkspaceFor(mon)?.address;
-            if (specialWs) {
+            if (specialWs)
                 Hypr.toggleSpecial(specialWs);
-            } else if (!Config.bar.workspaces.showUnoccupied) {
-                const ignoredTags = GlobalConfig.bar.workspaces.ignoredTags;
-                const occ = Hypr.workspaces.values
-                    .filter(w => w.id > 0 && w.id <= 9 && (w.id === mon?.activeWorkspace?.id || w.toplevels.values.some(t => !Hypr.isToplevelIgnored(t, ignoredTags))))
-                    .map(w => w.id)
-                    .sort((a, b) => a - b);
-                const currentId = mon?.activeWorkspace?.id ?? 1;
-                const idx = occ.indexOf(currentId);
-                if (angleDelta.y < 0 && idx !== -1 && idx < occ.length - 1) {
-                    Hypr.focusWorkspace(String(occ[idx + 1]));
-                } else if (angleDelta.y > 0 && idx > 0) {
-                    Hypr.focusWorkspace(String(occ[idx - 1]));
-                }
-            } else {
-                const currentId = mon?.activeWorkspace?.id ?? 1;
-                const maxWs = 9;
-                if (angleDelta.y < 0 && currentId < maxWs) {
-                    Hypr.focusWorkspace(String(currentId + 1));
-                } else if (angleDelta.y > 0 && currentId > 1) {
-                    Hypr.focusWorkspace(String(Math.min(maxWs, currentId - 1)));
-                }
-            }
+            else if (mon.activeWorkspace && (angleDelta.y < 0 || mon.activeWorkspace.address !== "1"))
+                Hypr.focusWorkspace(`r${angleDelta.y > 0 ? "-" : "+"}1`);
         } else if (y < screen.height / 2 && Config.bar.scrollActions.volume) {
             // Volume scroll on top half
             if (angleDelta.y > 0)
@@ -151,6 +131,19 @@ ColumnLayout {
                 roleValue: "spacer"
                 delegate: EntryWrapper {
                     Layout.fillHeight: true
+                }
+            }
+            DelegateChoice {
+                roleValue: "separator"
+                delegate: EntryWrapper {
+                    // Visible group boundary. A bare spacer leaves an unexplained
+                    // gap in a vertical bar; a one-pixel rule reads as intent.
+                    StyledRect {
+                        implicitWidth: Tokens.sizes.bar.innerWidth * 0.4
+                        implicitHeight: 1
+                        radius: Tokens.rounding.full
+                        color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
+                    }
                 }
             }
             DelegateChoice {

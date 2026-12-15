@@ -20,7 +20,12 @@ Item {
     readonly property int clampedWidth: Math.max(Config.border.minThickness, implicitWidth)
     readonly property int padding: Math.max(Tokens.padding.small, Config.border.thickness)
     readonly property int contentWidth: Tokens.sizes.bar.innerWidth + padding * 2
-    readonly property int exclusiveZone: !disabled && (Config.bar.persistent || screenState.bar) ? contentWidth : Config.border.thickness
+    // While fullscreen the bar collapses to nothing, so it must not reserve an
+    // exclusive zone either — otherwise a border-thickness strip is left along
+    // the left edge of fullscreen windows.
+    readonly property int exclusiveZone: fullscreen || disabled ? 0
+        : (Config.bar.persistent || screenState.bar) ? contentWidth
+        : Config.border.thickness
     readonly property bool shouldBeVisible: !fullscreen && !disabled && (Config.bar.persistent || screenState.bar || isHovered)
     property bool isHovered
 
