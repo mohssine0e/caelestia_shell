@@ -4,15 +4,17 @@ This is the current list of confirmed issues deferred while the setup is in deve
 
 ## P1 — Lock can be released without authentication
 
-**Status:** Confirmed on 2026-11-27; deferred at the user's request.
+**Status:** Fixed on 2026-12-15 in `ee4c10f6`. Re-verified the next time the lock screen is used for real.
 
 **Scope:** A local process with access to the current user's Quickshell IPC can release the lock. No remote path has been demonstrated.
 
-**Evidence:** [`modules/lock/Lock.qml`](modules/lock/Lock.qml) exposes public shortcut and IPC unlock handlers. [`modules/lock/LockSurface.qml`](modules/lock/LockSurface.qml) handles their unlock signal by clearing the locked state. In a controlled live check, the lock state changed from `true` to `false` through the public handler without a successful PAM authentication.
+**Evidence:** [`modules/lock/Lock.qml`](modules/lock/Lock.qml) exposed public shortcut and IPC unlock handlers. [`modules/lock/LockSurface.qml`](modules/lock/LockSurface.qml) handles their unlock signal by clearing the locked state. In a controlled live check on 2026-12-15, the lock state changed from `true` to `false` through `ipc call lock unlock` without a successful PAM authentication.
 
-**Fix when ready:** Remove the public unlock shortcut and IPC handler. Keep unlock available only through the authenticated path in [`modules/lock/Pam.qml`](modules/lock/Pam.qml).
+**Fix:** Removed the public `unlock` shortcut and the `lock.unlock` IPC function. Unlock remains available only through the authenticated path in [`modules/lock/Pam.qml`](modules/lock/Pam.qml), where `SessionManager.unlockRequested()` is called only after `PamResult.Success`.
 
-**Done when:** The public handler and shortcut are gone; successful password authentication still unlocks; an unauthenticated local request cannot unlock in a controlled test.
+**Verification:** With the session locked, `ipc call lock unlock` returns `Function not found` and the session stays locked.
+
+**Still open:** Confirm that password and face authentication both still unlock in normal use. Automated checking cannot cover this — a human must authenticate.
 
 See also the [earlier security audit](audits/2026-11-12-setup/09-privacy-and-security.md).
 
