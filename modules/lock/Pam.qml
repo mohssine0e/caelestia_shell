@@ -164,9 +164,19 @@ Scope {
         id: face
 
         config: root.faceAuthProvider
-        availCommand: ["sh", "-c", `command -v ${root.faceAuthProvider}`]
+        availCommand: {
+            // Local howdy setup is a vendored PAM module + face_compare.py; no howdy binary on PATH
+            if (root.faceAuthProvider === "howdy")
+                return ["sh", "-c", `test -r ${Quickshell.shellPath("assets/pam.d/pam_howdy.so")} && command -v python3`];
+            return ["sh", "-c", `command -v ${root.faceAuthProvider}`];
+        }
         enabled: GlobalConfig.lock.enableFaceAuth
         maxTries: GlobalConfig.lock.maxFaceAuthTries
+        onAvailProcExited: code => {
+            // Auto-trigger face auth as soon as the lock becomes secure
+            if (code === 0 && face.canAttempt && !face.active)
+                face.start();
+        }
     }
 
     Connections {
