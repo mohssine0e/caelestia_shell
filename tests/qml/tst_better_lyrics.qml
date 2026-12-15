@@ -12,7 +12,7 @@ TestCase {
     property var svc: null
 
     function init() {
-        const c = Qt.createComponent(Qt.resolvedUrl("generated/services/BetterLyricsUnderTest.qml"));
+        const c = Qt.createComponent(Qt.resolvedUrl("../generated/services/BetterLyricsUnderTest.qml"));
         verify(c.status === Component.Ready, c.errorString());
         svc = c.createObject(tc);
         verify(svc !== null);

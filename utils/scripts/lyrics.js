@@ -186,7 +186,7 @@ function scaleLines(lines, factor) {
 }
 
 function hasVocalLines(lines) {
-    for (var i = 0; i < (lines ? linaes.length : 0); i++) {
+    for (var i = 0; i < (lines ? lines.length : 0); i++) {
         if (lines[i] && lines[i].text && lines[i].text.length > 0)
             return true;
     }
