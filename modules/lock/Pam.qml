@@ -40,6 +40,10 @@ Scope {
     property int state
     property string buffer
     property bool pendingShutdown: false
+    // Guards against repeated face-auth starts within one lock session. visaged
+    // locks the user out for 5 minutes after 5 non-matches in 60 s, so a
+    // retry loop here can lock out a real unlock attempt.
+    property bool faceAttemptStarted: false
 
     signal flashMsg
 
@@ -168,9 +172,13 @@ Scope {
         enabled: GlobalConfig.lock.enableFaceAuth
         maxTries: GlobalConfig.lock.maxFaceAuthTries
         onAvailProcExited: code => {
-            // Auto-trigger face auth as soon as the lock becomes secure
-            if (code === 0 && face.canAttempt && !face.active)
+            // Auto-trigger face auth once per lock session. Every
+            // checkAvailable() re-runs this probe, so without the guard each
+            // probe would burn another attempt against visaged's rate limiter.
+            if (code === 0 && face.canAttempt && !face.active && !root.faceAttemptStarted) {
+                root.faceAttemptStarted = true;
                 face.start();
+            }
         }
     }
 
@@ -186,6 +194,8 @@ Scope {
     Connections {
         function onSecureChanged(): void {
             if (root.lock.secure) {
+                // New lock session: allow exactly one auto face attempt.
+                root.faceAttemptStarted = false;
                 fprint.checkAvailable();
                 face.checkAvailable();
                 fprint.reset();
@@ -287,7 +297,10 @@ Scope {
                 if (res === PamResult.Error) {
                     ctx.state = Pam.Error;
                     ctx.errorTries++;
-                    if (ctx.errorTries < 5) {
+                    // Password errors are retried quickly. Face auth is not:
+                    // visaged counts non-matches and locks the user out after
+                    // 5 in 60 s, so retrying here would lock out real attempts.
+                    if (ctx.errorTries < 5 && ctx.config !== root.faceAuthProvider) {
                         abort();
                         errorRetry.restart();
                     }

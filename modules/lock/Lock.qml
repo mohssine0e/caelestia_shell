@@ -69,21 +69,11 @@ Scope {
         onPressed: SessionManager.lockRequested()
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "unlock"
-        description: "Unlock the current session"
-        onPressed: SessionManager.unlockRequested()
-    }
-
+    // Deliberately no unlock shortcut or IPC handler: unlocking without
+    // authentication would defeat the lock. Unlock only through Pam.qml.
     IpcHandler {
         function lock(): void {
             SessionManager.lockRequested();
-        }
-
-        function unlock(): void {
-            SessionManager.unlockRequested();
         }
 
         function isLocked(): bool {
