@@ -46,6 +46,8 @@ Singleton {
     property var lastInjectedCardIds: []
 
     property bool _isSaving: false
+    // A save requested while an engine process held assistant_memory.json.
+    property bool _savePending: false
 
     // Statistics
     readonly property int totalCount: cards ? cards.length : 0
@@ -108,6 +110,7 @@ Singleton {
         id: memoryStorage
         printErrors: false
         path: root.memoryPath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save memory cards", "error")
         onLoaded: {
             if (root._isSaving) return
             try {
@@ -203,6 +206,7 @@ Singleton {
         id: learnerProfileStorage
         printErrors: false
         path: root.learnerProfilePath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save the learner profile", "error")
         onLoaded: {
             try {
                 root.learnerProfile = JSON.parse(text())
@@ -219,6 +223,7 @@ Singleton {
         id: proposalsStorage
         printErrors: false
         path: root.proposalsPath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save memory proposals", "error")
         onLoaded: {
             try {
                 const parsed = JSON.parse(text())
@@ -307,15 +312,25 @@ Singleton {
 
     function _doSave() {
         if (!memoryStorage || !root.memoryWritesAllowed) return
-        // An engine write is in flight: it is authoritative and re-reads on
-        // exit, so drop this save rather than overwriting its result.
+        // An engine write is in flight: its atomic write is authoritative and it
+        // re-reads on exit. Queue this save instead of dropping it, or the user's
+        // edit would vanish with no error.
         if (root.engineBusy) {
-            root.reload()
+            root._savePending = true
             return
         }
         root._isSaving = true
         memoryStorage.setText(JSON.stringify(root.cards, null, 2))
         Qt.callLater(() => { root._isSaving = false })
+    }
+
+    // Flush a save that was queued while an engine process held the file. The
+    // engine reloads the card list on exit, so `cards` is current by then.
+    onEngineBusyChanged: {
+        if (!root.engineBusy && root._savePending) {
+            root._savePending = false
+            root._doSave()
+        }
     }
 
     function updateCard(id, updatedLines, updatedTopic) {
@@ -378,6 +393,24 @@ Singleton {
     }
 
     // ── Instant Zero-Latency Multi-Card Retrieval (0ms BM25 Ranker) ──────────────
+    // Chat-to-Card Exposure, applied from the assistant's cards_touched event.
+    // The engine reports ids rather than writing assistant_memory.json, so this
+    // is the single writer.
+    function applyTouchedCards(ids) {
+        if (!ids || ids.length === 0 || !root.cards || root.cards.length === 0) return
+        const wanted = new Set(ids.map(String))
+        const nowIso = new Date().toISOString()
+        let touched = false
+        for (let i = 0; i < root.cards.length; i++) {
+            const c = root.cards[i]
+            if (c && wanted.has(String(c.id)) && c.last_touched !== nowIso) {
+                c.last_touched = nowIso
+                touched = true
+            }
+        }
+        if (touched) root.save()
+    }
+
     function getPromptInjection(query) {
         if (!root.cards || root.cards.length === 0 || !query || query.trim().length < 3) {
             root.lastInjectedCardIds = []

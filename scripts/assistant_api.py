@@ -351,10 +351,18 @@ def stream_groq(api_key, system_instruction, user_text, messages=None):
     return False
 
 def classify_error(err_str, http_code=None):
-    if http_code in (400, 401, 403):
+    # Only 401/403 mean a credential problem. A 400 is a malformed or oversized
+    # request; classifying it as auth made the HUD hide Retry and demand new
+    # keys that were fine.
+    if http_code in (401, 403):
         return {
             "error_type": "auth",
             "message": "Invalid API key or authentication failed."
+        }
+    if http_code == 400:
+        return {
+            "error_type": "bad_request",
+            "message": err_str[:300] or "The request was rejected as invalid."
         }
     if http_code == 429 or "rate" in err_str.lower() or "quota" in err_str.lower():
         return {
@@ -540,33 +548,36 @@ def is_topic_shift(new_question, thread, topic_anchor=""):
     return ratio < 0.12 and len(content_tokens) >= 3
 
 def touch_matching_knowledge_cards(query):
-    """Chat-to-Card Exposure: update last_touched date when user asks a question matching KnowledgeNode."""
+    """Chat-to-Card Exposure: report which KnowledgeNodes a question matched.
+
+    Returns the matching card ids instead of writing assistant_memory.json.
+    services/Memory.qml owns that file and holds the live card array; a write
+    from this process would race its next save. The QML side applies the
+    last_touched stamp in memory and saves it.
+    """
     if not query or len(str(query).strip()) < 3:
-        return
+        return []
     words = [w.lower() for w in re.findall(r"[a-zA-Z0-9_]{3,}", str(query)) if w.lower() not in STOP_WORDS]
     if not words:
-        return
+        return []
     try:
         if not os.path.exists(MEMORY_PATH):
-            return
+            return []
         with open(MEMORY_PATH, "r", encoding="utf-8") as f:
             cards = json.load(f)
         if not isinstance(cards, list):
-            return
-        touched = False
-        now_iso = datetime.now(timezone.utc).isoformat()
+            return []
+        matched = []
         for c in cards:
-            if isinstance(c, dict) and c.get("type") == "knowledge":
-                title_words = (c.get("title") or c.get("topic") or "").lower()
-                tags_str = " ".join(c.get("tags") or []).lower()
-                if any(w in title_words or w in tags_str for w in words):
-                    c["last_touched"] = now_iso
-                    touched = True
-        if touched:
-            # Private file (0600), atomic replace; audit P06.
-            atomic_write_json(MEMORY_PATH, cards)
+            if not isinstance(c, dict) or c.get("type") != "knowledge":
+                continue
+            title_words = (c.get("title") or c.get("topic") or "").lower()
+            tags_str = " ".join(c.get("tags") or []).lower()
+            if any(w in title_words or w in tags_str for w in words) and c.get("id"):
+                matched.append(str(c["id"]))
+        return matched
     except Exception:
-        pass
+        return []
 
 def find_relevant_history(current_text, current_prompt):
     if not os.path.exists(HISTORY_PATH):
@@ -883,7 +894,11 @@ def main():
             user_payload = text_to_process
 
     if include_personal_context and action == "ask":
-        touch_matching_knowledge_cards(custom_prompt or text_to_process)
+        # Report matches; Memory.qml stamps last_touched in memory and saves,
+        # so this process never writes assistant_memory.json.
+        touched_ids = touch_matching_knowledge_cards(custom_prompt or text_to_process)
+        if touched_ids:
+            emit({"type": "cards_touched", "card_ids": touched_ids})
 
     if selection_only:
         ctx = {}

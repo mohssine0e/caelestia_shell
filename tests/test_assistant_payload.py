@@ -191,18 +191,29 @@ class PayloadTests(unittest.TestCase):
         _, body = self.run_main("translate", {"text": "My PFE internship", "include_personal_context": True})
         self.assertEqual(body["contents"][-1]["parts"][0]["text"], "My PFE internship")
 
-    def test_knowledge_touch_is_private_and_skipped_when_personal_off(self):
+    def test_knowledge_touch_reports_ids_and_never_writes_memory(self):
+        # The engine no longer writes assistant_memory.json: Memory.qml owns the
+        # file and applies the stamp, so a second writer would race its save.
         cards = [{"id": "c1", "type": "knowledge", "title": "docker volumes", "tags": []}]
         with open(self.cfg.path("assistant_memory.json"), "w", encoding="utf-8") as handle:
             json.dump(cards, handle)
         os.chmod(self.cfg.path("assistant_memory.json"), 0o644)
-        self.run_main("ask", {"custom_prompt": "docker volumes question", "include_personal_context": False})
+
+        off_events, _ = self.run_main(
+            "ask", {"custom_prompt": "docker volumes question", "include_personal_context": False})
+        self.assertFalse([e for e in off_events if e.get("type") == "cards_touched"])
         with open(self.cfg.path("assistant_memory.json"), encoding="utf-8") as handle:
             self.assertNotIn("last_touched", json.load(handle)[0])
-        self.run_main("ask", {"custom_prompt": "docker volumes question", "include_personal_context": True})
+
+        on_events, _ = self.run_main(
+            "ask", {"custom_prompt": "docker volumes question", "include_personal_context": True})
+        touched = [e for e in on_events if e.get("type") == "cards_touched"]
+        self.assertEqual(len(touched), 1)
+        self.assertEqual(touched[0]["card_ids"], ["c1"])
+        # The file is left untouched, including its permissions.
         with open(self.cfg.path("assistant_memory.json"), encoding="utf-8") as handle:
-            self.assertIn("last_touched", json.load(handle)[0])
-        self.assertEqual(os.stat(self.cfg.path("assistant_memory.json")).st_mode & 0o777, 0o600)
+            self.assertNotIn("last_touched", json.load(handle)[0])
+        self.assertEqual(os.stat(self.cfg.path("assistant_memory.json")).st_mode & 0o777, 0o644)
 
 
 class ComposeTests(unittest.TestCase):

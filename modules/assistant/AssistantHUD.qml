@@ -2121,6 +2121,9 @@ FocusScope {
             id: historyLoader
             anchors.fill: parent
             active: root.currentView === "history" || viewState.historyLoaded
+            // Kept instantiated after first visit, but only shown for its view:
+            // `active` stays true forever, so visibility must be explicit.
+            visible: root.currentView === "history"
             onLoaded: viewState.historyLoaded = true
             sourceComponent: HistoryView {
                 id: historyView
@@ -2140,6 +2143,7 @@ FocusScope {
             id: profileLoader
             anchors.fill: parent
             active: root.currentView === "profile" || viewState.profileLoaded
+            visible: root.currentView === "profile"
             onLoaded: viewState.profileLoaded = true
             sourceComponent: ProfileView {
                 id: profileView
@@ -2155,6 +2159,7 @@ FocusScope {
             id: memoryLoader
             anchors.fill: parent
             active: root.currentView === "memory" || viewState.memoryLoaded
+            visible: root.currentView === "memory"
             onLoaded: viewState.memoryLoaded = true
             sourceComponent: MemoryView {
                 id: memoryView

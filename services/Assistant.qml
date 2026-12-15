@@ -77,6 +77,7 @@ Singleton {
         id: profileStorage
         printErrors: false
         path: root.profilePath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save the assistant profile", "error")
         onLoaded: {
             try {
                 const parsed = JSON.parse(text())
@@ -101,6 +102,7 @@ Singleton {
         id: historyStorage
         printErrors: false
         path: root.historyPath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save assistant history", "error")
         onLoaded: {
             const raw = text()
             if (root._isSavingHistory || raw === root._lastSavedHistoryJson) return
@@ -137,6 +139,7 @@ Singleton {
         id: chatsStorage
         printErrors: false
         path: root.chatsPath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save chats", "error")
         onLoaded: {
             const raw = text()
             if (root._isSavingChats || raw === root._lastSavedChatsJson) return
@@ -170,6 +173,7 @@ Singleton {
         id: configStorage
         printErrors: false
         path: root.configPath
+        onSaveFailed: err => Toaster.toast("Save failed", "Could not save assistant settings", "error")
         onLoaded: {
             try {
                 const parsed = JSON.parse(text())
@@ -491,6 +495,8 @@ Singleton {
 
     // ── High-Performance Stream Batching (~16.6 updates/sec) ────
     property string _streamBuffer: ""
+    // Last stderr of the request process, shown when it dies before an event.
+    property string _stderrTail: ""
 
     Timer {
         id: streamBatchTimer
@@ -531,6 +537,11 @@ Singleton {
                             text: qsTr("New Context: %1").arg(msg.topic ? msg.topic.slice(0, 45) : qsTr("Topic Shift"))
                         })
                         root.messages = msgs
+                    } else if (msg.type === "cards_touched") {
+                        // The engine reports which memory cards this question
+                        // matched instead of writing the file itself; stamp and
+                        // save here, where the authoritative card array lives.
+                        Memory.applyTouchedCards(msg.card_ids || [])
                     } else if (msg.type === "start") {
                         root.providerUsed = msg.provider || ""
                         if (msg.truncated !== undefined) {
@@ -659,7 +670,15 @@ Singleton {
             root.isStreaming = false
             root.requestState = "failed"
             root.errorType = "generic"
-            root.errorMessage = qsTr("The assistant request ended unexpectedly.")
+            // Surface the real cause when the script died before emitting an
+            // event (missing module, bad stdin, uncaught exception).
+            const errTail = String(root._stderrTail || "").trim()
+            root.errorMessage = errTail.length > 0
+                ? qsTr("The assistant request failed: %1").arg(errTail.slice(-300))
+                : qsTr("The assistant request ended unexpectedly.")
+        }
+        stderr: StdioCollector {
+            onStreamFinished: root._stderrTail = text
         }
     }
 
@@ -673,6 +692,11 @@ Singleton {
         if (ttsProc.running) {
             ttsProc.running = false
         }
+        // A pending 60 ms batch would otherwise fire after the next request
+        // starts and prepend the cancelled fragment to the new answer.
+        streamBatchTimer.stop()
+        root._streamBuffer = ""
+        root._activeRequest = null
         root.isSpeaking = false
         root.isLoading = false
         root.isStreaming = false
@@ -817,6 +841,14 @@ Singleton {
         if (!chatId || !root.chats) return
         const chat = root.chats.find(c => c && String(c.id) === String(chatId))
         if (!chat) return
+
+        // Stop any in-flight request first: its stdout handler compares against
+        // _activeRequest.id, and the done handler rewrites the last assistant
+        // message, which would land in the chat just opened.
+        root.cancelCurrentRequest()
+        root._requestSerial++
+        root.rawResultText = ""
+        root.resultText = ""
 
         root.activeChatId = String(chat.id)
         root.currentThreadId = String(chat.id)
