@@ -536,6 +536,13 @@ FocusScope {
             // Simple type filters; workspace context remains out of the knowledge list.
             RowLayout {
                 Layout.fillWidth: true
+                // The card list below asks for Layout.minimumHeight: 140 and the
+                // suggestion/proposal sections above take the rest, leaving this
+                // row with no minimum of its own — so it collapsed to a sliver
+                // when a tall proposal was showing. Pin the pill height.
+                Layout.preferredHeight: 28
+                Layout.minimumHeight: 28
+                Layout.maximumHeight: 28
                 spacing: 6
 
                 Repeater {
