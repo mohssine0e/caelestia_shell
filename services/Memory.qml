@@ -293,6 +293,13 @@ Singleton {
         saveDebounceTimer.restart()
     }
 
+    // True while any engine process that may rewrite assistant_memory.json is
+    // running. The engine writes atomically from a different process, so a QML
+    // save during that window would write a stale card array back over it.
+    readonly property bool engineBusy: quickCardProc.running || enrichProc.running
+        || distillProc.running || consolidateProc.running
+        || challengeProc.running || gradeProc.running || dailyGauntletProc.running
+
     function saveNow() {
         saveDebounceTimer.stop()
         root._doSave()
@@ -300,6 +307,12 @@ Singleton {
 
     function _doSave() {
         if (!memoryStorage || !root.memoryWritesAllowed) return
+        // An engine write is in flight: it is authoritative and re-reads on
+        // exit, so drop this save rather than overwriting its result.
+        if (root.engineBusy) {
+            root.reload()
+            return
+        }
         root._isSaving = true
         memoryStorage.setText(JSON.stringify(root.cards, null, 2))
         Qt.callLater(() => { root._isSaving = false })

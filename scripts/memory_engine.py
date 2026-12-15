@@ -390,6 +390,13 @@ def call_llm(system_instruction, user_payload, expect_json=True, temperature=0.2
 # ---------------------------------------------------------
 # CLI Command: get_context <query>
 # Zero-token local matching against assistant_memory.json
+#
+# NOT the path the shell uses. The live retrieval for prompts is
+# Memory.getPromptInjection in services/Memory.qml, which additionally filters
+# project scope, skips pending/context cards, records lastInjectedCardIds and
+# updates last_touched. This command is kept as a manual diagnostic; do not
+# wire the shell to it without porting those behaviours first, or the two will
+# rank differently for the same question.
 # ---------------------------------------------------------
 def get_context(query_text):
     cards = load_memory()

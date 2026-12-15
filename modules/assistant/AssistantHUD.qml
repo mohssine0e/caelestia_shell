@@ -338,9 +338,9 @@ FocusScope {
             event.accepted = true
             return
         }
-        if (root.currentView === "profile" && profileView.isEditing) {
-            profileView.isEditing = false
-            profileView.syncFromProfile()
+        if (root.currentView === "profile" && profileLoader.item?.isEditing) {
+            profileLoader.item.isEditing = false
+            profileLoader.item.syncFromProfile()
             event.accepted = true
             return
         }
@@ -451,7 +451,7 @@ FocusScope {
 
         if (event.key === Qt.Key_Slash) {
             if (root.currentView === "memory") {
-                memoryView.focusSearch()
+                memoryLoader.item?.focusSearch()
             } else if (root.currentView === "assistant") {
                 customQuestionInput.forceActiveFocus()
             }
@@ -476,9 +476,9 @@ FocusScope {
         border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
 
         implicitHeight: {
-            if (root.currentView === "memory") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, memoryView.implicitHeight + Tokens.padding.medium * 2))
-            if (root.currentView === "history") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, historyView.implicitHeight + Tokens.padding.medium * 2))
-            if (root.currentView === "profile") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, profileView.implicitHeight + Tokens.padding.medium * 2))
+            if (root.currentView === "memory") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, (memoryLoader.item?.implicitHeight ?? 0) + Tokens.padding.medium * 2))
+            if (root.currentView === "history") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, (historyLoader.item?.implicitHeight ?? 0) + Tokens.padding.medium * 2))
+            if (root.currentView === "profile") return Math.min(root.maximumHudHeight, Math.max(root.minimumHudHeight, (profileLoader.item?.implicitHeight ?? 0) + Tokens.padding.medium * 2))
             return root.preferredAssistantHeight
         }
 
@@ -909,18 +909,20 @@ FocusScope {
                 model: {
                     const isError = root.getRecommendedAction(Assistant.selectedText) === "fix"
                     const items = []
+                    // The leading digit is the keyboard shortcut, so the chips
+                    // teach the 1-5 keys that run the same actions.
                     if (isError) {
                         items.push({ icon: "build", text: qsTr("Fix & Debug"), value: "fix" })
                     }
                     items.push(
-                        { icon: "translate", text: qsTr("Translate"), value: "translate" },
-                        { icon: "lightbulb",  text: qsTr("Explain"),   value: "explain" },
-                        { icon: "notes",      text: qsTr("TL;DR"),     value: "tldr" },
-                        { icon: "sync",       text: qsTr("Rephrase"),  value: "rephrase" },
-                        { icon: "format_list_bulleted", text: qsTr("Examples"), value: "examples" }
+                        { icon: "translate", text: "1 " + qsTr("Translate"), value: "translate" },
+                        { icon: "lightbulb",  text: "2 " + qsTr("Explain"),   value: "explain" },
+                        { icon: "notes",      text: "3 " + qsTr("TL;DR"),     value: "tldr" },
+                        { icon: "sync",       text: "4 " + qsTr("Rephrase"),  value: "rephrase" },
+                        { icon: "format_list_bulleted", text: "5 " + qsTr("Examples"), value: "examples" }
                     )
                     if (Assistant.selectedText && Assistant.selectedText.trim().length > 0) {
-                        items.push({ icon: "chat", text: qsTr("Ask"), value: "ask" })
+                        items.push({ icon: "chat", text: "6 " + qsTr("Ask"), value: "ask" })
                     }
                     return items
                 }
@@ -2105,38 +2107,63 @@ FocusScope {
             }
         }
 
-        HistoryView {
-            id: historyView
-            windowRef: root.windowRef
+        // Sub-views are built on first visit and then kept, so opening the HUD
+        // does not construct ~2.6k lines of QML the user may never look at.
+        QtObject {
+            id: viewState
+
+            property bool historyLoaded: false
+            property bool profileLoaded: false
+            property bool memoryLoaded: false
+        }
+
+        Loader {
+            id: historyLoader
             anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
-            visible: root.currentView === "history"
-            onBackRequested: {
-                root.askBoundToSelection = false
-                root.currentView = "assistant"
-                Qt.callLater(() => customQuestionInput.forceActiveFocus())
+            active: root.currentView === "history" || viewState.historyLoaded
+            onLoaded: viewState.historyLoaded = true
+            sourceComponent: HistoryView {
+                id: historyView
+                windowRef: root.windowRef
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                onBackRequested: {
+                    root.askBoundToSelection = false
+                    root.currentView = "assistant"
+                    Qt.callLater(() => customQuestionInput.forceActiveFocus())
+                }
+                onCloseRequested: root.closeRequested()
             }
-            onCloseRequested: root.closeRequested()
         }
 
-        ProfileView {
-            id: profileView
-            windowRef: root.windowRef
+        Loader {
+            id: profileLoader
             anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
-            visible: root.currentView === "profile"
-            onBackRequested: root.currentView = "assistant"
-            onCloseRequested: root.closeRequested()
+            active: root.currentView === "profile" || viewState.profileLoaded
+            onLoaded: viewState.profileLoaded = true
+            sourceComponent: ProfileView {
+                id: profileView
+                windowRef: root.windowRef
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                onBackRequested: root.currentView = "assistant"
+                onCloseRequested: root.closeRequested()
+            }
         }
 
-        MemoryView {
-            id: memoryView
-            windowRef: root.windowRef
+        Loader {
+            id: memoryLoader
             anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
-            visible: root.currentView === "memory"
-            onBackRequested: root.currentView = "assistant"
-            onCloseRequested: root.closeRequested()
+            active: root.currentView === "memory" || viewState.memoryLoaded
+            onLoaded: viewState.memoryLoaded = true
+            sourceComponent: MemoryView {
+                id: memoryView
+                windowRef: root.windowRef
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                onBackRequested: root.currentView = "assistant"
+                onCloseRequested: root.closeRequested()
+            }
         }
     }
 }

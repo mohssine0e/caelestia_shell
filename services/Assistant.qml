@@ -60,26 +60,6 @@ Singleton {
     readonly property bool isDistilling: Memory.isDistilling
     readonly property string distillError: Memory.distillError
 
-    function loadMemory() {
-        Memory.reload()
-    }
-
-    function saveMemory() {
-        Memory.save()
-    }
-
-    function updateMemoryCard(id, updatedLines, updatedTopic) {
-        Memory.updateCard(id, updatedLines, updatedTopic)
-    }
-
-    function deleteMemoryCard(id) {
-        Memory.deleteCard(id)
-    }
-
-    function distill() {
-        Memory.distill()
-    }
-
     // Developer Dossier / Profile
     readonly property var defaultProfile: ({
         "os": "Linux (Hyprland)",
@@ -374,11 +354,15 @@ Singleton {
         root.thread = updated
     }
 
+    // Single owner of topic-shift detection, matching assistant_api.py's
+    // is_topic_shift thresholds (<=4 early words is a follow-up; otherwise the
+    // overlap with the thread decides). The previous QML copy used different
+    // word lists and a <=2 threshold, so the two disagreed on the same prompt.
     function isTopicShift(newQuestion, threadList, anchor) {
         if (!threadList || threadList.length === 0) return false
         const q = String(newQuestion || "").trim().toLowerCase()
         const words = q.match(/[a-z0-9_\-\.]+/g) || []
-        if (words.length <= 2) return false
+        if (words.length <= 4) return false
 
         const followupWords = [
             "it", "this", "that", "these", "those", "they", "them", "why", "how",
@@ -387,30 +371,26 @@ Singleton {
             "and", "but", "so", "can", "could", "would", "should", "does", "is", "are"
         ]
 
+        // An opening pronoun refers back to the current topic, never a new one.
         const earlyWords = words.slice(0, 3)
         for (let i = 0; i < earlyWords.length; i++) {
-            if (["it", "this", "that", "these", "those", "they", "them"].indexOf(earlyWords[i]) !== -1) {
+            if (["it", "this", "that", "these", "those", "they", "them"].indexOf(earlyWords[i]) !== -1)
                 return false
-            }
         }
 
         let threadText = anchor || ""
-        for (let i = 0; i < threadList.length; i++) {
+        for (let i = 0; i < threadList.length; i++)
             threadText += " " + (threadList[i].content || "")
-        }
         const threadTokens = new Set((threadText.toLowerCase().match(/[a-z0-9_\-\.]{3,}/g) || []))
 
         const contentTokens = words.filter(w => w.length >= 3 && followupWords.indexOf(w) === -1)
-        const explicitNewSubject = /^(?:how to|what is|what does|tell me about|in [a-z0-9_\-]+\s)/.test(q)
-        if (contentTokens.length < (explicitNewSubject ? 2 : 3)) return false
+        if (contentTokens.length < 3) return false
 
         let overlap = 0
         for (let i = 0; i < contentTokens.length; i++) {
             if (threadTokens.has(contentTokens[i])) overlap++
         }
-
-        const ratio = overlap / contentTokens.length
-        return ratio < 0.12
+        return overlap / contentTokens.length < 0.12
     }
 
     function clearThread(resetMessages) {
@@ -776,10 +756,6 @@ Singleton {
         saveConfigProc.running = true
         root.errorMessage = ""
         root.errorType = ""
-    }
-
-    function saveKeys(geminiKey, groqKey) {
-        root.saveSettings(geminiKey, groqKey, root.preferredProvider, root.maxChars)
     }
 
     // ── Trigger HUD & grab current selection ──────────────────────
