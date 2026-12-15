@@ -16,6 +16,11 @@ Item {
     required property ScreenState screenState
 
     readonly property real maxOffset: 5.0
+    readonly property real coarseStep: 2.0
+    readonly property bool isUnderflow: LyricsSource.offset <= -root.maxOffset + 0.001
+    readonly property bool isPositiveOverflow: LyricsSource.offset >= root.maxOffset - 0.001
+    readonly property bool isOverflow: Math.abs(LyricsSource.offset) > root.maxOffset + 0.001
+    readonly property color accentColor: root.isOverflow ? Colours.palette.m3tertiary : Colours.palette.m3primary
 
     implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
     implicitHeight: mainCol.implicitHeight + Tokens.padding.small * 2
@@ -36,7 +41,7 @@ Item {
             anchors.margins: Tokens.padding.small
             spacing: Tokens.spacing.small
 
-            // Row 1: "Media From" + Player Selector (Brave)
+            // Row 1: "Media From" + Player Selector
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
@@ -201,7 +206,7 @@ Item {
                 }
             }
 
-            // Centered Offset Readout Pill (0 ms)
+            // Centered Offset Readout Pill (unbounded ms value; highlights in tertiary color past ±5s)
             StyledRect {
                 readonly property int offsetMs: Math.round(LyricsSource.offset * 1000)
 
@@ -209,9 +214,9 @@ Item {
                 implicitWidth: badgeText.implicitWidth + Tokens.padding.medium * 2
                 implicitHeight: 24
                 radius: Tokens.rounding.small
-                color: offsetMs !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.15) : Colours.tPalette.m3surfaceContainerHigh
+                color: offsetMs !== 0 ? Qt.alpha(root.accentColor, 0.15) : Colours.tPalette.m3surfaceContainerHigh
                 border.width: 1
-                border.color: offsetMs !== 0 ? Qt.alpha(Colours.palette.m3primary, 0.4) : Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
+                border.color: offsetMs !== 0 ? Qt.alpha(root.accentColor, 0.45) : Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
 
                 StyledText {
                     id: badgeText
@@ -219,24 +224,37 @@ Item {
                     anchors.centerIn: parent
                     text: (parent.offsetMs > 0 ? "+" : "") + parent.offsetMs + " ms"
                     font: Tokens.font.label.small
-                    color: parent.offsetMs !== 0 ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                    color: parent.offsetMs !== 0 ? root.accentColor : Colours.palette.m3onSurfaceVariant
                 }
             }
 
-            // Row 4: Interactive Offset Slider Line [- ———•——— +]
+            // Row 4: Interactive Offset Slider Line ([<<] - ———•——— + [>>])
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
-                spacing: Tokens.spacing.smaller
+                spacing: 4
 
+                // Coarse -2s button (appears at or past -5s)
                 IconButton {
-                    type: IconButton.Tonal
-                    icon: "remove"
-                    implicitWidth: 26
+                    type: IconButton.Filled
+                    icon: "keyboard_double_arrow_left"
+                    implicitWidth: 24
                     implicitHeight: 26
-                    enabled: LyricsSource.offset > -root.maxOffset
+                    visible: root.isUnderflow
                     onClicked: {
-                        const target = Math.max(-root.maxOffset, Math.round((LyricsSource.offset - 0.05) * 20) / 20);
+                        const target = Math.round((LyricsSource.offset - root.coarseStep) * 20) / 20;
+                        LyricsSource.nudgeOffset(target - LyricsSource.offset);
+                    }
+                }
+
+                // Fine -50ms button
+                IconButton {
+                    type: root.isUnderflow ? IconButton.Filled : IconButton.Tonal
+                    icon: "remove"
+                    implicitWidth: 24
+                    implicitHeight: 26
+                    onClicked: {
+                        const target = Math.round((LyricsSource.offset - 0.05) * 20) / 20;
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
                     }
                 }
@@ -283,7 +301,7 @@ Item {
                         width: Math.abs(centerPos - handlePos)
                         height: 3
                         radius: 1.5
-                        color: Colours.palette.m3primary
+                        color: root.accentColor
                     }
 
                     Rectangle {
@@ -292,7 +310,7 @@ Item {
                         width: 12
                         height: 12
                         radius: 6
-                        color: Colours.palette.m3primary
+                        color: root.accentColor
                         anchors.verticalCenter: parent.verticalCenter
 
                         x: {
@@ -334,14 +352,27 @@ Item {
                     }
                 }
 
+                // Fine +50ms button
                 IconButton {
-                    type: IconButton.Tonal
+                    type: root.isPositiveOverflow ? IconButton.Filled : IconButton.Tonal
                     icon: "add"
-                    implicitWidth: 26
+                    implicitWidth: 24
                     implicitHeight: 26
-                    enabled: LyricsSource.offset < root.maxOffset
                     onClicked: {
-                        const target = Math.min(root.maxOffset, Math.round((LyricsSource.offset + 0.05) * 20) / 20);
+                        const target = Math.round((LyricsSource.offset + 0.05) * 20) / 20;
+                        LyricsSource.nudgeOffset(target - LyricsSource.offset);
+                    }
+                }
+
+                // Coarse +2s button (appears at or past +5s)
+                IconButton {
+                    type: IconButton.Filled
+                    icon: "keyboard_double_arrow_right"
+                    implicitWidth: 24
+                    implicitHeight: 26
+                    visible: root.isPositiveOverflow
+                    onClicked: {
+                        const target = Math.round((LyricsSource.offset + root.coarseStep) * 20) / 20;
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
                     }
                 }
@@ -351,13 +382,13 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
-                Layout.leftMargin: 32
-                Layout.rightMargin: 32
+                Layout.leftMargin: root.isUnderflow ? 56 : 28
+                Layout.rightMargin: root.isPositiveOverflow ? 56 : 28
 
                 StyledText {
                     text: "-" + root.maxOffset + "s"
                     font: Tokens.font.label.small
-                    color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
+                    color: root.isUnderflow ? root.accentColor : Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }
 
                 Item {
@@ -397,7 +428,7 @@ Item {
                 StyledText {
                     text: "+" + root.maxOffset + "s"
                     font: Tokens.font.label.small
-                    color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
+                    color: root.isPositiveOverflow ? root.accentColor : Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
                 }
             }
         }
