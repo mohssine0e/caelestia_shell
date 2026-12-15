@@ -114,10 +114,10 @@ CustomMouseArea {
             return;
         }
 
-        // Show bar in non-exclusive mode on hover. The reveal zone is wider than
-        // the bar itself so the edge is an easy target; the drag-to-pin gesture
-        // below still starts from a press, so they do not interfere.
-        if (!screenState.bar && Config.bar.showOnHover && x < Math.max(bar.clampedWidth, 120))
+        // Show bar in non-exclusive mode on hover. Only x >= bar.clampedWidth
+        // reaches this handler: drawers/Regions.qml starts the input mask at
+        // that x, so a wider threshold here would never match.
+        if (!screenState.bar && Config.bar.showOnHover && x < bar.clampedWidth)
             bar.isHovered = true;
 
         // Show/hide bar on drag
