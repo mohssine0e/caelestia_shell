@@ -45,7 +45,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
-                spacing: Tokens.spacing.smaller
+                spacing: Tokens.spacing.small
 
                 MaterialIcon {
                     text: "lyrics"
@@ -101,7 +101,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.maximumWidth: mainCol.width
-                spacing: Tokens.spacing.smaller
+                spacing: Tokens.spacing.small
 
                 // Card 1: Show Lyrics
                 StyledRect {

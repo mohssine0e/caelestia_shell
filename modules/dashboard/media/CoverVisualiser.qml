@@ -16,7 +16,7 @@ Item {
 
     readonly property real centerX: width / 2
     readonly property real centerY: height / 2
-    readonly property real spacing: Tokens.spacing.smaller
+    readonly property real spacing: Tokens.spacing.medium
     readonly property real maxMagnitude: 34
     property bool showBars: true
     implicitWidth: cover.implicitWidth + (spacing + maxMagnitude) * 2

@@ -59,7 +59,9 @@ Item {
         "offset": LyricsSource.offset
     })
     readonly property bool lyricsShown: root.overlay.visible && root.lyricsOverlayEnabled
-    readonly property bool visualiserShown: root.overlay.visualiserVisible && root.musicVisualizerEnabled
+    // The visualiser follows the same visibility decision; overlayState never returns
+    // its own visualiser flag, so reusing `visible` keeps the two overlays in sync.
+    readonly property bool visualiserShown: root.overlay.visible && root.musicVisualizerEnabled
     readonly property string mode: root.overlay.mode
 
     // Lyrics conveyor strings:

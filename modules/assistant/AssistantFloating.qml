@@ -18,7 +18,17 @@ Scope {
             id: loader
             required property ShellScreen modelData
 
-            activeAsync: true
+            // Load the HUD (and with it the Assistant/Memory state files, ~2.3 MB of
+            // JSON) only once the assistant is first opened, then keep it alive.
+            // NB: `activeAsync` aliases the same property as `active` in LazyLoader,
+            // so only one of them may be set.
+            readonly property ScreenState screenState: ShellState.forScreen(loader.modelData)
+            property bool everLoaded: false
+            active: (loader.screenState?.assistant ?? false) || loader.everLoaded
+            onItemChanged: {
+                if (item !== null)
+                    everLoaded = true;
+            }
 
             FloatingWindow {
                 id: win

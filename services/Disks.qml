@@ -162,9 +162,10 @@ Singleton {
         }
     }
 
-    // Lightweight periodic heartbeat
+    // Periodic heartbeat. `gio mount -l` costs ~500 ms here, so keep this slow:
+    // the `gio mount -o` monitor below already reports real mount changes instantly.
     Timer {
-        interval: 3000
+        interval: 30000
         repeat: true
         running: true
         onTriggered: root.refresh()

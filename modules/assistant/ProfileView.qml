@@ -865,6 +865,7 @@ FocusScope {
                                 model: ((Memory.learnerProfile && Memory.learnerProfile.weakest_domains) || []).slice(0, 4)
 
                                 StyledRect {
+                                    required property var modelData
                                     implicitHeight: 20
                                     implicitWidth: weakTxt.implicitWidth + 12
                                     radius: Tokens.rounding.full
@@ -886,6 +887,7 @@ FocusScope {
                             model: ((Memory.learnerProfile && Memory.learnerProfile.blindspots) || []).slice(0, 3)
 
                             RowLayout {
+                                required property var modelData
                                 Layout.fillWidth: true
                                 spacing: 6
 
