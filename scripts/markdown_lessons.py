@@ -113,6 +113,7 @@ def lessons() -> list[dict[str, Any]]:
                 'title': title_match.group(1).strip() if title_match else meta['subconcept'],
                 'order': int(meta.get('order', '1000')) if meta.get('order', '1000').isdigit() else 1000,
                 'path': str(path), 'read_only': folder == LOCAL_ROOT,
+                'revision': digest(text),
                 'sections': [] if folder == LOCAL_ROOT else lesson_sections(text),
             })
     ids = [entry['id'] for entry in entries]
@@ -166,17 +167,106 @@ def lesson(lesson_id: str) -> tuple[dict[str, Any], Path, str]:
 
 def read_state() -> dict[str, Any]:
     if not STATE.exists():
-        return {'suggestions': [], 'undo': {}}
+        return {'suggestions': [], 'undo': {}, 'reading': {'last': None, 'seen': {}}}
     result = json.loads(STATE.read_text(encoding='utf-8'))
     if not isinstance(result, dict):
         raise ValueError('Invalid lesson state file.')
     result.setdefault('suggestions', [])
     result.setdefault('undo', {})
+    reading = result.get('reading')
+    if not isinstance(reading, dict):
+        reading = {}
+    reading.setdefault('last', None)
+    reading.setdefault('seen', {})
+    if not isinstance(reading['seen'], dict):
+        reading['seen'] = {}
+    result['reading'] = reading
     return result
 
 
 def write_state(state: dict[str, Any]) -> None:
     atomic_write(STATE, json.dumps(state, ensure_ascii=False, indent=2) + '\n')
+
+
+def snippet(text: str, at: int, length: int) -> str:
+    start = max(0, at - 55)
+    end = min(len(text), at + length + 65)
+    out = ('…' if start else '') + text[start:end].replace('\n', ' ').strip()
+    if end < len(text):
+        out += '…'
+    return out
+
+
+def search_lessons(payload: dict[str, Any]) -> dict[str, Any]:
+    """Find a phrase in lesson bodies and headings, not only in titles."""
+    query = str(payload.get('query') or '').strip()
+    if len(query) < 2:
+        return {'success': True, 'query': query, 'results': [], 'total': 0}
+    limit = max(1, min(int(payload.get('limit', 40)), 100))
+    needle = query.casefold()
+    results: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(entry: dict[str, Any], section: str, kind: str, text: str) -> None:
+        key = (entry['id'], section)
+        if key in seen or len(results) >= limit:
+            return
+        seen.add(key)
+        results.append({'lesson_id': entry['id'], 'topic': entry['topic'],
+                        'subconcept': entry['subconcept'], 'title': entry['title'],
+                        'section': section, 'kind': kind, 'snippet': text})
+
+    for entry in lessons():
+        try:
+            text = Path(entry['path']).read_text(encoding='utf-8')
+        except OSError:
+            continue
+        for field in ('topic', 'subconcept', 'title'):
+            if needle in str(entry[field]).casefold():
+                add(entry, '', field, str(entry[field]))
+        body = META.sub('', text, count=1)
+        section = ''
+        buffer: list[str] = []
+        in_fence = False
+
+        def flush() -> None:
+            joined = '\n'.join(buffer)
+            at = joined.casefold().find(needle)
+            if at >= 0:
+                add(entry, section, 'body' if section else 'intro', snippet(joined, at, len(query)))
+
+        for line in body.splitlines():
+            stripped = line.strip()
+            if stripped.startswith('```'):
+                in_fence = not in_fence
+            elif not in_fence:
+                match = re.match(r'^(#{2,4})\s+(.+?)\s*#*\s*$', line)
+                if match:
+                    flush()
+                    buffer = []
+                    section = match.group(2).strip()
+                    if needle in section.casefold():
+                        add(entry, section, 'heading', section)
+                    continue
+            buffer.append(line)
+        flush()
+
+    return {'success': True, 'query': query, 'results': results, 'total': len(results)}
+
+
+def read_response(payload: dict[str, Any]) -> dict[str, Any]:
+    """Read a lesson and record it as seen and as the resume point."""
+    result = response(str(payload.get('id', '')))
+    if not result.get('success'):
+        return result
+    state = read_state()
+    reading = state['reading']
+    reading['seen'][result['lesson']['id']] = result['revision']
+    reading['last'] = {'id': result['lesson']['id'],
+                       'section': str(payload.get('section') or '').strip(),
+                       'at': datetime.now(timezone.utc).isoformat()}
+    write_state(state)
+    return result
 
 
 def response(lesson_id: str) -> dict[str, Any]:
@@ -189,7 +279,21 @@ def response(lesson_id: str) -> dict[str, Any]:
 
 def list_response() -> dict[str, Any]:
     sync_captures()
-    return {'success': True, 'lessons': lessons()}
+    state = read_state()
+    reading = state['reading']
+    seen = reading['seen']
+    entries = lessons()
+    for entry in entries:
+        entry['unseen'] = seen.get(entry['id']) != entry['revision']
+    last = reading['last']
+    last_summary = None
+    if isinstance(last, dict) and last.get('id'):
+        match = next((entry for entry in entries if entry['id'] == last['id']), None)
+        if match is not None:
+            last_summary = {'id': match['id'], 'topic': match['topic'],
+                            'subconcept': match['subconcept'], 'title': match['title'],
+                            'section': str(last.get('section') or '')}
+    return {'success': True, 'lessons': entries, 'reading': {'last': last_summary}}
 
 
 def save(payload: dict[str, Any]) -> dict[str, Any]:
@@ -587,7 +691,8 @@ def main() -> int:
         payload = json.loads(sys.stdin.read() or '{}')
         result = {
             'list': list_response,
-            'read': lambda: response(str(payload.get('id', ''))),
+            'read': lambda: read_response(payload),
+            'search': lambda: search_lessons(payload),
             'save': lambda: save(payload),
             'delete-lesson': lambda: delete_lessons(payload),
             'delete-topic': lambda: delete_lessons(payload, True),
