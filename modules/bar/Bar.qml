@@ -136,9 +136,14 @@ ColumnLayout {
             DelegateChoice {
                 roleValue: "separator"
                 delegate: EntryWrapper {
-                    // Visible group boundary. A bare spacer leaves an unexplained
-                    // gap in a vertical bar; a one-pixel rule reads as intent.
+                    // Acts like a spacer so the bar keeps the same vertical
+                    // distribution as before, but draws a rule in the middle of
+                    // the space it absorbs — an unexplained gap reads as a bug.
+                    Layout.fillHeight: true
+
                     StyledRect {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.verticalCenter: parent.verticalCenter
                         implicitWidth: Tokens.sizes.bar.innerWidth * 0.4
                         implicitHeight: 1
                         radius: Tokens.rounding.full
