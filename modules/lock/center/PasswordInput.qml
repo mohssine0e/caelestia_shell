@@ -67,12 +67,48 @@ StyledRect {
     SequentialAnimation {
         id: shakeAnim
 
-        NumberAnimation { target: shakeTranslate; property: "x"; to: -10; duration: 45; easing.type: Easing.OutQuad }
-        NumberAnimation { target: shakeTranslate; property: "x"; to: 10; duration: 45; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: shakeTranslate; property: "x"; to: -7; duration: 45; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: shakeTranslate; property: "x"; to: 7; duration: 45; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: shakeTranslate; property: "x"; to: -3; duration: 45; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: shakeTranslate; property: "x"; to: 0; duration: 45; easing.type: Easing.OutQuad }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: -10
+            duration: 45
+            easing.type: Easing.OutQuad
+        }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: 10
+            duration: 45
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: -7
+            duration: 45
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: 7
+            duration: 45
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: -3
+            duration: 45
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation {
+            target: shakeTranslate
+            property: "x"
+            to: 0
+            duration: 45
+            easing.type: Easing.OutQuad
+        }
     }
 
     Connections {
@@ -186,6 +222,71 @@ StyledRect {
             Layout.fillHeight: true
             implicitWidth: height
 
+            // Face-auth feedback, driven by the Pam face context.
+            readonly property var facePam: root.lock.pam.face
+            readonly property bool faceActive: root.lock.pam.face.active
+            readonly property bool faceFailed: {
+                const s = root.lock.pam.face.state;
+                return s === Pam.Failed || s === Pam.Error;
+            }
+            readonly property bool faceCanRetry: root.lock.pam.face.canAttempt && !root.lock.pam.face.active
+
+            transform: Translate {
+                id: iconShake
+            }
+
+            // A failed scan shakes the icon instead of only changing the input
+            // border, so the reason is visible at the point the user is looking.
+            SequentialAnimation {
+                id: faceShakeAnim
+
+                NumberAnimation {
+                    target: iconShake
+                    property: "x"
+                    to: -5
+                    duration: 40
+                    easing.type: Easing.OutQuad
+                }
+                NumberAnimation {
+                    target: iconShake
+                    property: "x"
+                    to: 5
+                    duration: 40
+                    easing.type: Easing.InOutQuad
+                }
+                NumberAnimation {
+                    target: iconShake
+                    property: "x"
+                    to: -3
+                    duration: 40
+                    easing.type: Easing.InOutQuad
+                }
+                NumberAnimation {
+                    target: iconShake
+                    property: "x"
+                    to: 3
+                    duration: 40
+                    easing.type: Easing.InOutQuad
+                }
+                NumberAnimation {
+                    target: iconShake
+                    property: "x"
+                    to: 0
+                    duration: 40
+                    easing.type: Easing.OutQuad
+                }
+            }
+
+            Connections {
+                target: root.lock.pam.face
+
+                function onStateChanged(): void {
+                    const s = root.lock.pam.face.state;
+                    if (s === Pam.Failed || s === Pam.Error || s === Pam.MaxTries)
+                        faceShakeAnim.restart();
+                }
+            }
+
             StyledRect {
                 id: biometricPulse
 
@@ -199,22 +300,44 @@ StyledRect {
                 SequentialAnimation on scale {
                     running: biometricPulse.visible
                     loops: Animation.Infinite
-                    NumberAnimation { from: 0.9; to: 1.25; duration: 800; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 1.25; to: 0.9; duration: 800; easing.type: Easing.InOutSine }
+                    NumberAnimation {
+                        from: 0.9
+                        to: 1.25
+                        duration: 800
+                        easing.type: Easing.InOutSine
+                    }
+                    NumberAnimation {
+                        from: 1.25
+                        to: 0.9
+                        duration: 800
+                        easing.type: Easing.InOutSine
+                    }
                 }
 
                 SequentialAnimation on opacity {
                     running: biometricPulse.visible
                     loops: Animation.Infinite
-                    NumberAnimation { from: 0.28; to: 0.05; duration: 800; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 0.05; to: 0.28; duration: 800; easing.type: Easing.InOutSine }
+                    NumberAnimation {
+                        from: 0.28
+                        to: 0.05
+                        duration: 800
+                        easing.type: Easing.InOutSine
+                    }
+                    NumberAnimation {
+                        from: 0.05
+                        to: 0.28
+                        duration: 800
+                        easing.type: Easing.InOutSine
+                    }
                 }
             }
 
+            // Keep the face icon visible while a scan runs so it can animate;
+            // only a password check needs the generic loading indicator.
             AnimLoader {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: sourceComponent === iconComp ? 1 : 0
-                sourceComp: root.lock.pam.passwd.active || root.lock.pam.face.active ? loadingComp : iconComp
+                sourceComp: root.lock.pam.passwd.active ? loadingComp : iconComp
             }
 
             Component {
@@ -223,6 +346,8 @@ StyledRect {
                 MaterialIcon {
                     animate: true
                     text: {
+                        if (iconWrapper.faceActive)
+                            return "face";
                         if (root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries) {
                             if (root.lock.pam.face.canAttempt)
                                 return "face";
@@ -234,9 +359,35 @@ StyledRect {
                             return "face";
                         return "lock";
                     }
-                    color: !root.lock.pam.face.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    color: {
+                        if (iconWrapper.faceFailed)
+                            return Colours.palette.m3error;
+                        if (iconWrapper.faceActive)
+                            return Colours.palette.m3primary;
+                        if (!root.lock.pam.face.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries)
+                            return Colours.palette.m3error;
+                        return Colours.palette.m3onSurfaceVariant;
+                    }
                     fontStyle: Tokens.font.icon.builders.medium.scale(root.centerScale).build()
                     fill: text === "face"
+
+                    // Breathe while the IR camera is scanning.
+                    SequentialAnimation on scale {
+                        running: iconWrapper.faceActive
+                        loops: Animation.Infinite
+                        NumberAnimation {
+                            from: 1.0
+                            to: 1.12
+                            duration: 700
+                            easing.type: Easing.InOutSine
+                        }
+                        NumberAnimation {
+                            from: 1.12
+                            to: 1.0
+                            duration: 700
+                            easing.type: Easing.InOutSine
+                        }
+                    }
                 }
             }
 
@@ -245,6 +396,22 @@ StyledRect {
 
                 LoadingIndicator {
                     implicitSize: iconWrapper.height - Tokens.padding.small * 2
+                }
+            }
+
+            // Click to retry the face scan. The auto-trigger runs once per lock,
+            // so this is the only way back in after a failed attempt.
+            StateLayer {
+                anchors.fill: parent
+                radius: Tokens.rounding.full
+                disabled: !iconWrapper.faceCanRetry
+                showHoverBackground: iconWrapper.faceCanRetry
+
+                onClicked: {
+                    if (!iconWrapper.faceCanRetry)
+                        return;
+                    root.lock.pam.faceAttemptStarted = true;
+                    root.lock.pam.face.start();
                 }
             }
         }
@@ -273,13 +440,19 @@ StyledRect {
             scale: visible ? 1 : 0.85
 
             Behavior on opacity {
-                Anim { type: Anim.DefaultEffects }
+                Anim {
+                    type: Anim.DefaultEffects
+                }
             }
             Behavior on scale {
-                Anim { type: Anim.FastSpatial }
+                Anim {
+                    type: Anim.FastSpatial
+                }
             }
             Behavior on implicitWidth {
-                Anim { type: Anim.FastSpatial }
+                Anim {
+                    type: Anim.FastSpatial
+                }
             }
 
             MaterialIcon {
@@ -338,9 +511,7 @@ StyledRect {
             MaterialShape {
                 anchors.fill: parent
 
-                color: root.lock.pam.pendingShutdown
-                    ? (root.lock.pam.buffer ? Colours.palette.m3error : Colours.palette.m3errorContainer)
-                    : (root.lock.pam.buffer ? Colours.palette.m3primary : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2))
+                color: root.lock.pam.pendingShutdown ? (root.lock.pam.buffer ? Colours.palette.m3error : Colours.palette.m3errorContainer) : (root.lock.pam.buffer ? Colours.palette.m3primary : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2))
                 shape: root.lock.pam.pendingShutdown ? MaterialShape.Cookie4Sided : (root.lock.pam.buffer ? MaterialShape.Arrow : MaterialShape.Circle)
                 scale: !root.lock.pam.buffer ? 1 : mouse.pressed ? 0.6 : mouse.containsMouse ? 0.8 : 0.7
                 rotation: 90
