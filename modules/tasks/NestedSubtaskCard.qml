@@ -96,6 +96,18 @@ Item {
         dotOpacity: root.tree.dotOpacity
     }
 
+    // ── Selection tint ──────────────────────────────────────────
+    // A selected child previously only shifted sideways and grew its tree dot,
+    // which was easy to lose in a long tree.
+    StyledRect {
+        anchors.fill: parent
+        anchors.leftMargin: root.contentStartX - Tokens.padding.extraSmall
+        anchors.rightMargin: Tokens.padding.extraSmall
+        visible: root.isSelected
+        color: Qt.alpha(Colours.palette.m3primary, 0.10)
+        radius: Tokens.rounding.small
+    }
+
     // ── Content Row ─────────────────────────────────────────────
     RowLayout {
         id: subRow
@@ -127,8 +139,11 @@ Item {
             Layout.fillWidth: true
             text: root.nestedData?.title ?? ""
             font: Tokens.font.body.medium
-            elide: root.isSelected ? Text.ElideNone : Text.ElideRight
-            wrapMode: root.isSelected ? Text.Wrap : Text.NoWrap
+            // Fixed two-line clamp at every state, so selecting a row does not
+            // change its height and shift the tree below it.
+            elide: Text.ElideRight
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
 
             color: root.isDone ? Colours.palette.m3outline : Colours.palette.m3onSurface
 

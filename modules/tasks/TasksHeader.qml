@@ -93,9 +93,9 @@ Item {
                 borderWidth: 1
                 placeholderText: root.activePage === "daily"
                     ? (root.habitType === "avoid"
-                        ? qsTr("Avoid a habit")
-                        : qsTr("Add a habit"))
-                    : qsTr("Capture a task")
+                        ? qsTr("Avoid a habit  ·  @30  #health")
+                        : qsTr("Add a habit  ·  @30  #health"))
+                    : qsTr("Capture a task  ·  @30  #work  !link")
                 onAccepted: {
                     // Ignore pure "@minutes" input — it has no title.
                     if (TitleParse.hasTitle(text)) {
@@ -145,6 +145,35 @@ Item {
                 onActivated: val => root.pageChanged(val)
                 showOnlyActiveText: true
             }
+        }
+
+        // ── Hint line ──────────────────────────────────────────
+        // One quiet line: while typing a capture it previews what the prefixes
+        // will store, otherwise it names the keyboard map. Neither was visible
+        // anywhere before.
+        StyledText {
+            id: hintLine
+
+            Layout.fillWidth: true
+
+            readonly property var parsed: TitleParse.parseCapturePrefix(captureField.text)
+            readonly property bool hasParsed: captureField.text.length > 0
+                && (parsed.minutes > 0 || (parsed.category || "") !== "" || (parsed.link || "") !== "")
+
+            text: {
+                if (hasParsed) {
+                    const bits = []
+                    if (parsed.minutes > 0) bits.push(parsed.minutes + qsTr(" min"))
+                    if ((parsed.category || "") !== "") bits.push("#" + parsed.category)
+                    if ((parsed.link || "") !== "") bits.push(parsed.link)
+                    return bits.join("  ·  ")
+                }
+                return qsTr("Q page  ·  / capture  ·  ↑↓ move  ·  → open  ·  ← back  ·  Enter done  ·  F2 edit  ·  P pin  ·  Esc close")
+            }
+            color: hasParsed ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+            opacity: 0.75
+            font: Tokens.font.label.small
+            elide: Text.ElideRight
         }
 
         // ── Bottom Row: Icon Picker ─────────────────────────────

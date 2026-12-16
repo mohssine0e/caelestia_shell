@@ -216,6 +216,35 @@ Item {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.small
 
+                // ── Disclosure ──────────────────────────────────
+                // A row with subtasks was only expandable from the keyboard or
+                // via the add button, which also opens the add-subtask field.
+                Item {
+                    id: disclosureArea
+
+                    visible: root.nSub > 0
+                    Layout.preferredWidth: visible ? 16 : 0
+                    Layout.preferredHeight: 24
+                    Layout.alignment: Qt.AlignVCenter
+
+                    MaterialIcon {
+                        anchors.centerIn: parent
+                        text: root.expanded ? "expand_less" : "expand_more"
+                        fontStyle: Tokens.font.icon.small
+                        color: Colours.palette.m3onSurfaceVariant
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.selectionRequested(root.taskIndex)
+                            root.setExpanded(!root.expanded)
+                        }
+                    }
+                }
+
                 // ── Checkbox / Icon ─────────────────────────────
                 Item {
                     id: checkboxArea
@@ -286,8 +315,12 @@ Item {
                     text: root.taskTitle
                     font: Tokens.font.body.large
 
-                    elide: root.isSelected ? Text.ElideNone : Text.ElideRight
-                    wrapMode: root.isSelected ? Text.Wrap : Text.NoWrap
+                    // Fixed two-line clamp at every state. Switching to Wrap when
+                    // selected made the card grow and shift the rows below it as
+                    // the cursor moved.
+                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     color: root.taskDone
                         ? Colours.palette.m3onSurfaceVariant
                         : (root.nSub === 0 ? Colours.palette.m3onSurface
@@ -310,7 +343,13 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.selectionRequested(root.taskIndex)
+                        onClicked: {
+                            root.selectionRequested(root.taskIndex)
+                            // Same disclosure action as the chevron: a click on a
+                            // row with subtasks opens it rather than only selecting.
+                            if (root.nSub > 0)
+                                root.setExpanded(!root.expanded)
+                        }
                     }
                 }
 
