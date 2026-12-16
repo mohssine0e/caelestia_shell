@@ -10,7 +10,9 @@ This is the current list of confirmed issues deferred while the setup is in deve
 
 **Evidence:** [`modules/lock/Lock.qml`](modules/lock/Lock.qml) exposed public shortcut and IPC unlock handlers. [`modules/lock/LockSurface.qml`](modules/lock/LockSurface.qml) handles their unlock signal by clearing the locked state. In a controlled live check on 2026-12-15, the lock state changed from `true` to `false` through `ipc call lock unlock` without a successful PAM authentication.
 
-**Fix:** Removed the public `unlock` shortcut and the `lock.unlock` IPC function. Unlock remains available only through the authenticated path in [`modules/lock/Pam.qml`](modules/lock/Pam.qml), where `SessionManager.unlockRequested()` is called only after `PamResult.Success`.
+**Fix:** Removed the public `unlock` shortcut and the `lock.unlock` IPC function. The Quickshell IPC surface now offers only `lock` and `isLocked`; unlocking through the password/face path happens in [`modules/lock/Pam.qml`](modules/lock/Pam.qml), where `SessionManager.unlockRequested()` is called only after `PamResult.Success`.
+
+**Residual (not fixed by that commit):** `SessionManager.unlockRequested()` is still reachable from two other places, neither gated on PAM: an idle timeout whose action is `unlock` ([`daemons/IdleMonitors.qml`](daemons/IdleMonitors.qml) line 40), and logind's session `Unlock` D-Bus signal, which [`plugin/src/Caelestia/Services/sessionmanager.cpp`](plugin/src/Caelestia/Services/sessionmanager.cpp) forwards as `unlockRequested`. Both require the ability to signal the session from outside the lock. The shipped idle defaults use only `lock`, `dpms off` and `suspendThenHibernate`, so the first is unreachable unless a config sets `idleAction: "unlock"`.
 
 **Verification:** With the session locked, `ipc call lock unlock` returns `Function not found` and the session stays locked. Password unlock and Visage face unlock were both confirmed working in normal use after the change.
 

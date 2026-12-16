@@ -7,14 +7,17 @@ views.
 ## Capture and answering
 
 The snippet card takes the primary selection or clipboard (`wl-paste -p`, falling back to
-`wl-paste`), or text pasted by hand. Only text is captured. Auto-capture is off by default;
-the paste button on the card turns clipboard listening on and off for the session.
+`wl-paste`), or text pasted by hand. Only text is captured. Clipboard listening is off by
+default, so nothing is captured until the paste button on the card is enabled; the button
+toggles listening for the session. If a query finds no text, the error row offers Capture
+clipboard to poll again.
 
 The snippet is sent to `scripts/assistant_api.py` over a JSON line on stdin, and the answer
 streams back as JSON start/chunk/done/error events. The configured provider is tried first
-and the other second; if both fail the HUD shows the error with Retry and Capture
-clipboard. Long snippets are truncated to the configured limit (12k, 50k, 100k or 200k,
-capped by the provider ceiling) for the prompt only; the preview keeps the full text.
+and the other second, except for selection-only actions, which try Groq first when both keys
+exist. If both fail the HUD shows the error with Retry. Long snippets are truncated to the
+configured limit (12k, 50k, 100k or 200k, capped by the provider ceiling) for the prompt
+only; the preview keeps the full text.
 Selection explain and translate are capped at 4,000 characters in both the UI and the
 backend.
 
@@ -60,7 +63,10 @@ model, workspace and memory injection; the stored memory file is not modified.
 Practice generates multi-tier questions per card, takes typed answers, and grades them with
 a verdict, score, strengths and blindspots. A card is promoted to mastered only on a pass at
 0.85 or above; the answer is compressed, personal traps are recorded, and the next review is
-scheduled with SM-2.
+scheduled with SM-2. The scheduler in `scripts/memory_engine.py` uses fixed 1/3/7/14-day
+steps for the first four passes, then doubles from 14 days up to a 60-day cap. Separately, a
+mastered knowledge card that goes unreviewed for more than 30 days is demoted back to
+learning on the next load.
 
 ## IPC
 
@@ -76,8 +82,12 @@ private `assistant_secrets.json` (mode 0600), then the legacy key fields in
 `assistant.json`.
 
 State files in `~/.config/caelestia`: `assistant_history.json`, `chats.json`,
-`assistant_memory.json`, `assistant_memory_proposals.json`, `assistant_profile.json` and
-`learner_profile.json`. Memory writes are debounced and written atomically with a backup.
+`assistant_memory.json`, `assistant_memory_proposals.json`, `assistant_profile.json`,
+`learner_profile.json` and `user_facts.json`. Saves made from QML (Memory.qml) are debounced
+by 300 ms and written with `FileView.setText`, not the Python atomic-replace path; the
+memory engine's own writes go through `atomic_save_memory`, which keeps a `.bak` and an
+`inspect_memory` recovery path for a corrupt file.
 
-`assistant_api.py`, `assistant_common.py` and `memory_engine.py` use only the Python
-standard library. The TTS script expects edge-tts in the local venv.
+`assistant_api.py`, `assistant_common.py`, `memory_engine.py`, `context_builder.py` and
+`user_facts.py` use only the Python standard library. The TTS script expects edge-tts in
+the local venv and is launched with `~/piper-venv/bin/python3`.

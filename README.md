@@ -8,8 +8,10 @@ a lyrics pipeline with desktop visualisers, and a lock screen that authenticates
 PAM (Visage face, fingerprint, password).
 
 The shell is QML modules plus a compiled Qt6 QML plugin, with Python standard-library
-scripts behind the assistant, memory engine, notes, lyrics and transcription. Nothing here
-runs as a service; the scripts are invoked from QML over stdin/stdout.
+scripts behind the assistant, memory engine, notes, lyrics and transcription. The one
+exception is text-to-speech: `assistant_tts.py` imports edge-tts and runs under
+`~/piper-venv`. Nothing here runs as a service; the scripts are invoked from QML over
+stdin/stdout.
 
 Configuration lives in `~/.config/caelestia/shell.json` (per-monitor overrides in
 `~/.config/caelestia/monitors/<monitor>/shell.json`); the typed keys are declared under
@@ -24,8 +26,10 @@ changes; the shell's own modules keep their usual defaults.
 A single floating window, toggled anywhere with `Super+H`, built for reading and learning
 rather than chat. It captures the primary selection or the clipboard, or takes pasted
 text, and streams an answer from the configured provider (Gemini, with Groq as the
-fallback). If both fail, the HUD shows the error with a Retry and a Capture clipboard
-button instead of pretending.
+fallback). Selection-only actions (Explain, Translate and the other popup actions) always
+try Groq first when both keys exist. Capture needs the paste button on the snippet card
+enabled; it starts off. If both providers fail, the HUD shows the error with Retry and,
+when there was no selection, a Capture clipboard button.
 
 - Preset actions on keys `1`–`5`: Translate, Explain, TL;DR, Rephrase, Examples. Key `6`
   (or the Ask chip) binds the question bar to the current selection; `Enter` runs the
@@ -48,8 +52,9 @@ button instead of pretending.
   count. A card can be edited, deleted, enriched, or have a trap removed. Practice opens
   a due card or a daily Gauntlet: the AI generates questions, grades typed answers, and a
   pass at 0.85 or above promotes the card and schedules the next review with SM-2.
-- Distillation is local: recent history is turned into proposed cards, each shown with its
-  source excerpt and accepted or dismissed by you. Nothing is added to memory silently.
+- Distillation is not local: recent history is sent to the configured AI provider, which
+  proposes cards, each shown with its source excerpt and accepted or dismissed by you.
+  Nothing is added to memory silently.
 - The profile view has two tabs. AI Engine & Keys sets the provider, API keys and the
   prompt truncation limit (12k/50k/100k/200k). Developer Dossier holds the environment,
   languages, style, bilingual notes and free-form instructions that are injected into the
@@ -82,11 +87,11 @@ The binding lives in the Hyprland config outside this repository.
 
 ### Bar, dashboard and tools
 
-The bar carries the clock with a focus-timer popout, the dashboard has clock, media and
-performance tabs, and the shell includes the launcher, notifications, OSD, session menu,
-sidebar, utilities drawer and nexus settings hub. Wallpaper and colour scheme come from
-the `caelestia` CLI, which writes a dynamic Material 3 palette to
-`~/.local/state/caelestia/scheme.json`.
+The bar carries the clock with a focus-timer popout. The dashboard has three tabs:
+Dashboard (user, uptime, clock and calendar), Media and Performance. The shell also includes
+the launcher, notifications, OSD, session menu, sidebar, utilities drawer and nexus settings
+hub. Wallpaper and colour scheme come from the `caelestia` CLI, which writes a dynamic
+Material 3 palette to `~/.local/state/caelestia/scheme.json`.
 
 ## Lock screen and authentication
 
@@ -105,11 +110,16 @@ Authentication uses PAM:
   input, the border turns red and shakes on a failed password, and a caps-lock badge and
   the current keyboard layout are shown.
 
-Unlocking only happens on a successful PAM result. There is no unlock shortcut and no
+Unlocking happens on a successful PAM result. There is no unlock shortcut and no
 `lock.unlock` IPC function; `ipc call lock lock` and `ipc call lock isLocked` are the only
-lock functions. The power button in the corner arms a shutdown that requires the same
-authentication before it runs. `KNOWN_ISSUES.md` records the earlier unauthenticated
-unlock path and its fix.
+lock functions. Two non-PAM release paths still exist in code, both requiring the ability
+to signal the session from outside the lock: an idle action configured as `unlock`
+(`daemons/IdleMonitors.qml`), and logind's session `Unlock` signal
+(`plugin/src/Caelestia/Services/sessionmanager.cpp`), which `Lock.qml` turns into the same
+unlock. On this machine's config neither is reachable: the idle defaults only use `lock`,
+`dpms off` and `suspendThenHibernate`. The power button in the corner arms a shutdown that
+requires the same authentication before it runs. `KNOWN_ISSUES.md` records the earlier
+unauthenticated IPC path and its fix.
 
 Media keys, and `Super+End` / `Super+Shift+End` for play/pause and stop, work on the lock
 screen; `playerctl` is the fallback when no shell player is active.
@@ -225,13 +235,18 @@ tests/run_python_tests.sh # unittest discovery over tests/
 node tests/lyrics_logic.test.js
 ```
 
-The QML suites cover lyrics only. Run both suites after touching `services/`,
-`utils/scripts/` or `modules/tasks/`. `AGENTS.md` holds the working rules for agents in this
-repository (no builds unless asked, no full log dumps, never drive lock/PAM/face auth).
+The QML suites cover lyrics only. The Python suite covers the notes backend, lessons,
+lyrics lookup/cache/metadata, the memory engine, assistant payload/context building, facts,
+calendar and voice typing; it draws on 24 `test_*.py` files. Nothing exercises
+`modules/tasks`, the lock, or the project menu. Run both suites after touching `services/`
+or `utils/scripts/`; for `modules/tasks/` the only check is manual. `AGENTS.md` holds the
+working rules for agents in this repository (no builds unless asked, no full log dumps,
+never drive lock/PAM/face auth).
 
-`docs/` is gitignored and holds local design records; `audits/` holds dated tracked audits;
-`KNOWN_ISSUES.md` records confirmed issues with status and verification; `COLOR_SYSTEM.md`
-explains the dynamic Material 3 palette and the rules for using roles instead of hex values.
+`docs/` holds local design records (`docs/*` is gitignored, so they are not tracked);
+`audits/` holds dated tracked audits; `KNOWN_ISSUES.md` records confirmed issues with
+status and verification; `COLOR_SYSTEM.md` explains the dynamic Material 3 palette and the
+rules for using roles instead of hex values.
 
 ## Tracking upstream
 

@@ -8,7 +8,7 @@ Follow these rules strictly in this repository to minimize token usage and avoid
 - **Hand off builds to the user**: when a change needs a C++ build or manual visual check, give the user the exact 1-line command to run themselves.
 
 ## 2. Never Dump Long Logs or Full Files
-- **Logs**: Never read full log files (e.g. `log.qslog`, build logs). If checking logs is explicitly needed, filter with `rg` / `grep` and cap output (`| tail -n 20`).
+- **Logs**: Never read full log files (e.g. `log.qslog`, build logs). If checking logs is explicitly needed, filter with `rg` / `grep` and cap output (`| tail -n 20`). The live shell log is at `/run/user/$UID/quickshell/by-id/<id>/log.qslog`; `caelestia shell -l` prints it.
 - **Code reading**: Locate symbols first with `rg -n`, then read only the relevant slice (`<= 120` lines). Never read whole large files.
 - **Git**: Use `git status -s` and `git diff --stat` before any `git diff`. Cap `git log` to `-n 10 --oneline`.
 
@@ -29,7 +29,9 @@ Follow these rules strictly in this repository to minimize token usage and avoid
 
 ## 5. Tests
 - QML: `tests/run_qml_tests.sh` (needs a Qt6 `qmltestrunner`; Arch's Qt5 one
-  in `/usr/bin` cannot load Qt6 modules).
-- Python: `tests/run_python_tests.sh` (runs unittest with the repo root on
-  `PYTHONPATH`).
-- Run both after touching `services/`, `utils/scripts/`, or `modules/tasks/`.
+  in `/usr/bin` cannot load Qt6 modules, so the script checks `/usr/lib/qt6/bin`
+  and rejects the Qt5 package).
+- Python: `tests/run_python_tests.sh` (runs unittest from `tests/` with the
+  repo root on `PYTHONPATH`, because several tests import `scripts.*`).
+- Run both after touching `services/`, `utils/scripts/`, or `scripts/`.
+  `modules/tasks/` has no automated tests; do not claim it is covered.
