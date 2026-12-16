@@ -389,10 +389,12 @@ Item {
 
                     // Copy this subtask's title to the clipboard; icon flips to
                     // "inventory" for 2s as feedback (Notification.vue idiom).
+                    // Kept out of the way until the row is selected.
                     IconButton {
                         type: IconButton.Text
                         font: Tokens.font.icon.small
                         icon: copyTimer.running ? "inventory" : "content_copy"
+                        visible: root.isSelected
                         onClicked: {
                             Quickshell.clipboardText = root.title
                             copyTimer.restart()
@@ -442,7 +444,6 @@ Item {
 
                     ShakeDeleteButton {
                         id: subDeleteButton
-                        visible: root.isSelected || root.isEditing
                         onConfirmed: root.deleteRequested(root.taskIndex, root.subtaskIndex)
                     }
                 }

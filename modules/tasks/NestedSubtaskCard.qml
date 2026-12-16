@@ -250,10 +250,12 @@ Item {
 
             // Copy this nested row's title to the clipboard; icon flips to
             // "inventory" for 2s as feedback (Notification.vue idiom).
+            // Kept out of the way until the row is selected.
             IconButton {
                 type: IconButton.Text
                 font: Tokens.font.icon.small
                 icon: copyTimer.running ? "inventory" : "content_copy"
+                visible: root.isSelected
                 onClicked: {
                     Quickshell.clipboardText = root.nestedData?.title ?? ""
                     copyTimer.restart()
@@ -276,7 +278,6 @@ Item {
                 onClicked: root.editingStarted(root.nestedId)
             }
             IconButton {
-                visible: root.isSelected || root.isEditing
                 type: IconButton.Text
                 font: Tokens.font.icon.small
                 icon: "delete_outline"

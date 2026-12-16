@@ -164,16 +164,51 @@ StyledRect {
     Timer {
         id: saveTimer
         interval: 350
-        onTriggered: {
-            var payload = {
-                date: new Date().toISOString().slice(0, 10),
-                activeNoteId: root.activeNoteId,
-                activeGroup: root.activeGroupIndex,
-                expanded: root.isExpanded,
-                groups: root.groups
-            }
-            storage.setText(JSON.stringify(payload, null, 2))
+        onTriggered: root.writeStorage()
+    }
+
+    function writeStorage() {
+        var payload = {
+            date: new Date().toISOString().slice(0, 10),
+            activeNoteId: root.activeNoteId,
+            activeGroup: root.activeGroupIndex,
+            expanded: root.isExpanded,
+            groups: root.groups
         }
+        storage.setText(JSON.stringify(payload, null, 2))
+    }
+
+    // Write immediately if an edit is still waiting out the debounce, so leaving
+    // the editor cannot lose the last keystrokes.
+    function flushSave() {
+        if (!saveTimer.running) return
+        saveTimer.stop()
+        root.writeStorage()
+    }
+
+    // True when `item` is this banner or one of its descendants.
+    function isWithinBanner(item) {
+        var p = item
+        while (p) {
+            if (p === root) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    // Interacting with any other part of the popout collapses the note editor
+    // and commits the pending edit. Only fires when focus was inside the banner
+    // first, so reopening the popout does not immediately collapse a note that
+    // was left expanded.
+    readonly property Item windowActiveFocus: Window.activeFocusItem
+    property Item _prevFocus: null
+    onWindowActiveFocusChanged: {
+        const wasInside = root.isWithinBanner(root._prevFocus)
+        root._prevFocus = root.windowActiveFocus
+        if (!root.isExpanded || !wasInside) return
+        if (root.isWithinBanner(root.windowActiveFocus)) return
+        root.flushSave()
+        root.isExpanded = false
     }
 
     function requestSave() {
