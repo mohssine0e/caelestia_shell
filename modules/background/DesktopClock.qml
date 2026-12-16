@@ -3,11 +3,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.State
 import qs.components
 import qs.services
+import qs.utils
 
 Item {
     id: root
@@ -25,6 +27,45 @@ Item {
     readonly property color safeSecondary: useLightSet ? Colours.palette.m3secondaryContainer : Colours.palette.m3secondary
     readonly property color safeTertiary: useLightSet ? Colours.palette.m3tertiaryContainer : Colours.palette.m3tertiary
 
+    // After this hour the line reports the day's progress instead of the hours
+    // left. Change the hour here to move the switch.
+    readonly property int eveningHour: 18
+    readonly property bool showEvening: Time.hours >= root.eveningHour
+
+    property int tasksDone: 0
+    property int tasksDue: 0
+
+    FileView {
+        id: tasksFile
+
+        path: Paths.home + "/tasks.json"
+        preload: true
+        watchChanges: true
+        printErrors: false
+
+        onLoaded: {
+            try {
+                const list = JSON.parse(text());
+                if (!Array.isArray(list))
+                    return;
+                let done = 0;
+                let due = 0;
+                for (const t of list) {
+                    if (!t || typeof t.done !== "boolean")
+                        continue;
+                    if (t.done)
+                        done++;
+                    else
+                        due++;
+                }
+                root.tasksDone = done;
+                root.tasksDue = due;
+            } catch (e) {
+                // Unreadable file: keep whatever was counted last.
+            }
+        }
+    }
+
     // Minutes from now until midnight. Time ticks every second, so this needs no
     // timer of its own.
     readonly property int minutesLeftToday: {
@@ -33,6 +74,11 @@ Item {
     }
 
     readonly property string timeLeftText: {
+        if (root.showEvening) {
+            if (root.tasksDue === 0 && root.tasksDone > 0)
+                return Tr.tr("%1 done · all clear").arg(root.tasksDone);
+            return Tr.tr("%1 done · %2 due").arg(root.tasksDone).arg(root.tasksDue);
+        }
         const mins = root.minutesLeftToday;
         const h = Math.floor(mins / 60);
         const m = mins % 60;
