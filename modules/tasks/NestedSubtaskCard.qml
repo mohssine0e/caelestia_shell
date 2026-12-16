@@ -277,11 +277,11 @@ Item {
                 icon: "edit"
                 onClicked: root.editingStarted(root.nestedId)
             }
-            IconButton {
-                type: IconButton.Text
-                font: Tokens.font.icon.small
-                icon: "delete_outline"
-                onClicked: root.deleteRequested(root.taskIndex, root.subtaskIndex, root.nestedIndex)
+            // Same shake-to-arm confirmation as the task and subtask rows: a
+            // plain single-click delete here removed data with no guard.
+            ShakeDeleteButton {
+                id: nestedDeleteButton
+                onConfirmed: root.deleteRequested(root.taskIndex, root.subtaskIndex, root.nestedIndex)
             }
         }
     }
