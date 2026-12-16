@@ -40,10 +40,6 @@ Scope {
     property int state
     property string buffer
     property bool pendingShutdown: false
-    // Guards against repeated face-auth starts within one lock session. visaged
-    // locks the user out for 5 minutes after 5 non-matches in 60 s, so a
-    // retry loop here can lock out a real unlock attempt.
-    property bool faceAttemptStarted: false
 
     signal flashMsg
 
@@ -171,15 +167,6 @@ Scope {
         availCommand: ["sh", "-c", `command -v ${root.faceAuthProvider}`]
         enabled: GlobalConfig.lock.enableFaceAuth
         maxTries: GlobalConfig.lock.maxFaceAuthTries
-        onAvailProcExited: code => {
-            // Auto-trigger face auth once per lock session. Every
-            // checkAvailable() re-runs this probe, so without the guard each
-            // probe would burn another attempt against visaged's rate limiter.
-            if (code === 0 && face.canAttempt && !face.active && !root.faceAttemptStarted) {
-                root.faceAttemptStarted = true;
-                face.start();
-            }
-        }
     }
 
     Connections {
@@ -194,8 +181,6 @@ Scope {
     Connections {
         function onSecureChanged(): void {
             if (root.lock.secure) {
-                // New lock session: allow exactly one auto face attempt.
-                root.faceAttemptStarted = false;
                 fprint.checkAvailable();
                 face.checkAvailable();
                 fprint.reset();

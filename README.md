@@ -102,8 +102,12 @@ battery status, and a now-playing pill whose play/pause works while locked.
 Authentication uses PAM:
 
 - Face recognition through Visage is the primary method (`faceAuthProvider: "Visage"`; the
-  provider also supports Howdy). It runs automatically once per lock session, on wake when
-  `triggerFaceAuthOnWake` is set, and on `Enter` with an empty password. Typing a password
+  provider also supports Howdy). It never scans on lock: a deliberate `Super+L`, a lock
+  from an idle timeout, and a lock before sleep all leave the camera alone, because
+  scanning on departure either unlocks the screen the user just locked or spends the
+  three attempts while nobody is in frame. It scans when the user arrives instead — on
+  wake when `triggerFaceAuthOnWake` is set, on `Enter` with an empty password, and on a
+  click of the face icon, which shows one dot per remaining attempt. Typing a password
   aborts an active scan.
 - Fingerprint through fprintd is optional (`enableFprint`; currently off in my config).
 - Password always works. Errors and faillock messages appear as a single hint under the

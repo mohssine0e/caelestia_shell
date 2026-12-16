@@ -448,7 +448,6 @@ StyledRect {
                 onClicked: {
                     if (!iconWrapper.faceCanRetry)
                         return;
-                    root.lock.pam.faceAttemptStarted = true;
                     root.lock.pam.face.start();
                 }
             }
