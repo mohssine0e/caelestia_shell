@@ -230,6 +230,11 @@ StyledRect {
                 return s === Pam.Failed || s === Pam.Error;
             }
             readonly property bool faceCanRetry: root.lock.pam.face.canAttempt && !root.lock.pam.face.active
+            // All face attempts for this lock session have been spent.
+            readonly property bool faceExhausted: root.lock.pam.face.enabled && root.lock.pam.face.tries >= GlobalConfig.lock.maxFaceAuthTries
+            // Attempt dots appear once a scan has run, so the idle lock screen
+            // stays quiet until the count is actually worth knowing.
+            readonly property bool showFaceDots: !iconWrapper.faceActive && root.lock.pam.face.enabled && root.lock.pam.face.tries > 0
 
             transform: Translate {
                 id: iconShake
@@ -336,8 +341,34 @@ StyledRect {
             // only a password check needs the generic loading indicator.
             AnimLoader {
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset: sourceComponent === iconComp ? 1 : 0
+                // Lift the glyph when the attempt dots are showing beneath it.
+                anchors.verticalCenterOffset: sourceComponent === iconComp ? (faceDots.visible ? -2 : 1) : 0
                 sourceComp: root.lock.pam.passwd.active ? loadingComp : iconComp
+            }
+
+            // One dot per allowed face attempt, dimming as they are spent.
+            Row {
+                id: faceDots
+
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                spacing: 2
+                visible: iconWrapper.showFaceDots
+
+                Repeater {
+                    model: GlobalConfig.lock.maxFaceAuthTries
+
+                    Rectangle {
+                        required property int index
+
+                        readonly property int remaining: GlobalConfig.lock.maxFaceAuthTries - root.lock.pam.face.tries
+
+                        width: 3
+                        height: 3
+                        radius: 1.5
+                        color: index < remaining ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
+                    }
+                }
             }
 
             Component {
@@ -346,7 +377,7 @@ StyledRect {
                 MaterialIcon {
                     animate: true
                     text: {
-                        if (iconWrapper.faceActive)
+                        if (iconWrapper.faceActive || iconWrapper.faceExhausted)
                             return "face";
                         if (root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries) {
                             if (root.lock.pam.face.canAttempt)
@@ -364,10 +395,14 @@ StyledRect {
                             return Colours.palette.m3error;
                         if (iconWrapper.faceActive)
                             return Colours.palette.m3primary;
+                        if (iconWrapper.faceExhausted)
+                            return Colours.palette.m3outlineVariant;
                         if (!root.lock.pam.face.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries)
                             return Colours.palette.m3error;
                         return Colours.palette.m3onSurfaceVariant;
                     }
+                    // Spent attempts read as unavailable rather than broken.
+                    opacity: iconWrapper.faceExhausted && !iconWrapper.faceActive ? 0.4 : 1
                     fontStyle: Tokens.font.icon.builders.medium.scale(root.centerScale).build()
                     fill: text === "face"
 
@@ -403,6 +438,9 @@ StyledRect {
             // so this is the only way back in after a failed attempt.
             StateLayer {
                 anchors.fill: parent
+                // A few pixels of invisible slack: the visual icon is only
+                // about 24 px square, which is a cramped click target.
+                anchors.margins: -4
                 radius: Tokens.rounding.full
                 disabled: !iconWrapper.faceCanRetry
                 showHoverBackground: iconWrapper.faceCanRetry
