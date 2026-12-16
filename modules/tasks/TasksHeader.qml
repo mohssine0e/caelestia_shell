@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.containers
@@ -19,20 +20,18 @@ Item {
 
     signal pageChanged(string page)
     signal captureAccepted(string text)
-    signal escapePressed()
+    signal escapePressed
     signal habitIconSelected(string icon)
     signal habitTypeSelected(string type)
 
     // ── Icon lists per type ──────────────────────────────────────
-    readonly property var buildIcons: [
-        "block",
+    readonly property var buildIcons: ["block",
         // Engineering & Coding
         "code", "terminal", "build", "engineering", "analytics", "dashboard",
         // Productivity
         "pending", "today", "calendar_today", "trending_up",
         // Health & Wellness
-        "directions_run", "fitness_center", "water_drop",
-        "bedtime", "spa", "self_improvement",
+        "directions_run", "fitness_center", "water_drop", "bedtime", "spa", "self_improvement",
         // Learning
         "menu_book", "school", "book", "lightbulb",
         // Focus & Mindfulness
@@ -42,18 +41,9 @@ Item {
         // Finance
         "savings", "receipt", "payments", "account_balance",
         // Daily Life
-        "restaurant", "local_cafe", "cleaning_services",
-        "home", "pets"
-    ]
+        "restaurant", "local_cafe", "cleaning_services", "home", "pets"]
 
-    readonly property var avoidIcons: [
-        "block", "do_not_disturb", "do_not_disturb_on",
-        "phone_disabled", "wifi_off", "no_food",
-        "no_drinks", "smoke_free", "no_accounts",
-        "cancel", "close", "not_interested",
-        "hourglass_disabled", "mobiledata_off",
-        "visibility_off", "volume_off", "notifications_off"
-    ]
+    readonly property var avoidIcons: ["block", "do_not_disturb", "do_not_disturb_on", "phone_disabled", "wifi_off", "no_food", "no_drinks", "smoke_free", "no_accounts", "cancel", "close", "not_interested", "hourglass_disabled", "mobiledata_off", "visibility_off", "volume_off", "notifications_off"]
 
     readonly property var habitIcons: root.habitType === "avoid" ? avoidIcons : buildIcons
 
@@ -61,14 +51,14 @@ Item {
     onHabitTypeChanged: {
         // If the current icon isn't in the new list, reset to first
         if (root.habitIcons.indexOf(root.habitIcon) === -1) {
-            root.habitIconSelected(root.habitIcons[0])
+            root.habitIconSelected(root.habitIcons[0]);
         }
     }
 
     implicitHeight: headerColumn.implicitHeight
 
     function focusCapture() {
-        captureField.forceActiveFocus()
+        captureField.forceActiveFocus();
     }
 
     readonly property bool showHabitControls: root.activePage === "daily" && (captureField.activeFocus || captureField.text.length > 0)
@@ -91,22 +81,18 @@ Item {
                 implicitHeight: pageSwitch.implicitHeight + 4
                 leadingIcon: root.activePage === "daily" ? root.habitIcon : "checklist"
                 borderWidth: 1
-                placeholderText: root.activePage === "daily"
-                    ? (root.habitType === "avoid"
-                        ? qsTr("Avoid a habit  ·  @30  #health")
-                        : qsTr("Add a habit  ·  @30  #health"))
-                    : qsTr("Capture a task  ·  @30  #work  !link")
+                placeholderText: root.activePage === "daily" ? (root.habitType === "avoid" ? Tr.tr("Avoid a habit  ·  @30  #health") : Tr.tr("Add a habit  ·  @30  #health")) : Tr.tr("Capture a task  ·  @30  #work  !link")
                 onAccepted: {
                     // Ignore pure "@minutes" input — it has no title.
                     if (TitleParse.hasTitle(text)) {
-                        root.captureAccepted(text)
-                        clear()
+                        root.captureAccepted(text);
+                        clear();
                     }
                 }
                 Keys.onEscapePressed: {
-                    clear()
-                    focus = false
-                    root.escapePressed()
+                    clear();
+                    focus = false;
+                    root.escapePressed();
                 }
             }
 
@@ -117,13 +103,21 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 givenHeight: pageSwitch.implicitHeight
                 model: [
-                    { icon: "build", text: qsTr("Build"), value: "build" },
-                    { icon: "block", text: qsTr("Avoid"), value: "avoid" }
+                    {
+                        icon: "build",
+                        text: Tr.tr("Build"),
+                        value: "build"
+                    },
+                    {
+                        icon: "block",
+                        text: Tr.tr("Avoid"),
+                        value: "avoid"
+                    }
                 ]
                 currentValue: root.habitType
                 onActivated: {
-                    root.habitType = value
-                    root.habitTypeSelected(value)
+                    root.habitType = value;
+                    root.habitTypeSelected(value);
                 }
                 showOnlyActiveText: true
             }
@@ -138,8 +132,16 @@ Item {
                 id: pageSwitch
                 Layout.alignment: Qt.AlignVCenter
                 model: [
-                    { icon: "checklist", text: "Tasks", value: "tasks" },
-                    { icon: "wb_sunny", text: "Daily", value: "daily" }
+                    {
+                        icon: "checklist",
+                        text: "Tasks",
+                        value: "tasks"
+                    },
+                    {
+                        icon: "wb_sunny",
+                        text: "Daily",
+                        value: "daily"
+                    }
                 ]
                 currentValue: root.activePage
                 onActivated: val => root.pageChanged(val)
@@ -147,30 +149,31 @@ Item {
             }
         }
 
-        // ── Hint line ──────────────────────────────────────────
-        // One quiet line: while typing a capture it previews what the prefixes
-        // will store, otherwise it names the keyboard map. Neither was visible
-        // anywhere before.
+        // ── Capture preview ────────────────────────────────────
+        // While typing a capture this previews what the @/#/! prefixes will
+        // store. The line keeps its height when empty so starting to type does
+        // not reflow the list below.
         StyledText {
             id: hintLine
 
             Layout.fillWidth: true
 
             readonly property var parsed: TitleParse.parseCapturePrefix(captureField.text)
-            readonly property bool hasParsed: captureField.text.length > 0
-                && (parsed.minutes > 0 || (parsed.category || "") !== "" || (parsed.link || "") !== "")
+            readonly property bool hasParsed: captureField.text.length > 0 && (parsed.minutes > 0 || (parsed.category || "") !== "" || (parsed.link || "") !== "")
 
             text: {
-                if (hasParsed) {
-                    const bits = []
-                    if (parsed.minutes > 0) bits.push(parsed.minutes + qsTr(" min"))
-                    if ((parsed.category || "") !== "") bits.push("#" + parsed.category)
-                    if ((parsed.link || "") !== "") bits.push(parsed.link)
-                    return bits.join("  ·  ")
-                }
-                return qsTr("Q page  ·  / capture  ·  ↑↓ move  ·  → open  ·  ← back  ·  Enter done  ·  F2 edit  ·  P pin  ·  Esc close")
+                if (!hasParsed)
+                    return "";
+                const bits = [];
+                if (parsed.minutes > 0)
+                    bits.push(Tr.tr("%1 min").arg(parsed.minutes));
+                if ((parsed.category || "") !== "")
+                    bits.push("#" + parsed.category);
+                if ((parsed.link || "") !== "")
+                    bits.push(parsed.link);
+                return bits.join("  ·  ");
             }
-            color: hasParsed ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+            color: Colours.palette.m3primary
             opacity: 0.75
             font: Tokens.font.label.small
             elide: Text.ElideRight
@@ -182,8 +185,16 @@ Item {
             Layout.preferredHeight: root.showHabitControls ? pageSwitch.implicitHeight : 0
             visible: root.showHabitControls
             opacity: root.showHabitControls ? 1 : 0
-            Behavior on opacity { Anim { type: Anim.DefaultEffects } }
-            Behavior on Layout.preferredHeight { Anim { type: Anim.FastSpatial } }
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
+            Behavior on Layout.preferredHeight {
+                Anim {
+                    type: Anim.FastSpatial
+                }
+            }
 
             color: "transparent"
             clip: true
@@ -216,19 +227,19 @@ Item {
                     width: 36
                     height: iconListView.height - 4
                     radius: Tokens.rounding.small
-                    color: selected ? Colours.palette.m3primary
-                            : iconHover.hovered
-                            ? Colours.tPalette.m3surfaceContainerHigh
-                            : "transparent"
-                    Behavior on color { CAnim {} }
+                    color: selected ? Colours.palette.m3primary : iconHover.hovered ? Colours.tPalette.m3surfaceContainerHigh : "transparent"
+                    Behavior on color {
+                        CAnim {}
+                    }
 
                     MaterialIcon {
                         anchors.centerIn: parent
                         text: modelData
                         fontStyle: Tokens.font.icon.medium
-                        color: selected ? Colours.palette.m3onPrimary
-                            : Colours.palette.m3onSurfaceVariant
-                        Behavior on color { CAnim {} }
+                        color: selected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurfaceVariant
+                        Behavior on color {
+                            CAnim {}
+                        }
                     }
 
                     HoverHandler {
@@ -253,8 +264,14 @@ Item {
                 width: 16
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: Colours.tPalette.m3surfaceContainerLow }
-                    GradientStop { position: 1.0; color: "transparent" }
+                    GradientStop {
+                        position: 0.0
+                        color: Colours.tPalette.m3surfaceContainerLow
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: "transparent"
+                    }
                 }
                 visible: iconListView.contentX > 0
             }
@@ -267,8 +284,14 @@ Item {
                 width: 16
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: Colours.tPalette.m3surfaceContainerLow }
+                    GradientStop {
+                        position: 0.0
+                        color: "transparent"
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Colours.tPalette.m3surfaceContainerLow
+                    }
                 }
                 visible: iconListView.contentX < iconListView.contentWidth - iconListView.width
             }
