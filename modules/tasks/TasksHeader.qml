@@ -151,8 +151,8 @@ Item {
 
         // ── Capture preview ────────────────────────────────────
         // While typing a capture this previews what the @/#/! prefixes will
-        // store. The line keeps its height when empty so starting to type does
-        // not reflow the list below.
+        // store. The row is removed from the layout when there is nothing to
+        // preview, so no empty line is left above the list.
         StyledText {
             id: hintLine
 
@@ -160,6 +160,8 @@ Item {
 
             readonly property var parsed: TitleParse.parseCapturePrefix(captureField.text)
             readonly property bool hasParsed: captureField.text.length > 0 && (parsed.minutes > 0 || (parsed.category || "") !== "" || (parsed.link || "") !== "")
+
+            visible: hasParsed
 
             text: {
                 if (!hasParsed)
