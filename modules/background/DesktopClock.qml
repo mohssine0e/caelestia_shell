@@ -74,19 +74,25 @@ Item {
     }
 
     readonly property string timeLeftText: {
-        if (root.showEvening) {
-            if (root.tasksDue === 0 && root.tasksDone > 0)
-                return Tr.tr("%1 done · all clear").arg(root.tasksDone);
-            return Tr.tr("%1 done · %2 due").arg(root.tasksDone).arg(root.tasksDue);
-        }
         const mins = root.minutesLeftToday;
         const h = Math.floor(mins / 60);
         const m = mins % 60;
+        let text;
         if (h === 0)
-            return Tr.tr("Left for today: %1min").arg(m);
-        if (m === 0)
-            return Tr.tr("Left for today: %1h").arg(h);
-        return Tr.tr("Left for today: %1h.%2min").arg(h).arg(m);
+            text = Tr.tr("Left for today: %1min").arg(m);
+        else if (m === 0)
+            text = Tr.tr("Left for today: %1h").arg(h);
+        else
+            text = Tr.tr("Left for today: %1h.%2min").arg(h).arg(m);
+
+        // In the evening the hours left stay, with the day's progress appended.
+        if (root.showEvening) {
+            if (root.tasksDue === 0 && root.tasksDone > 0)
+                text += "  ·  " + Tr.tr("%1 done · all clear").arg(root.tasksDone);
+            else
+                text += "  ·  " + Tr.tr("%1 done · %2 due").arg(root.tasksDone).arg(root.tasksDue);
+        }
+        return text;
     }
 
     implicitWidth: layoutColumn.implicitWidth + (Tokens.padding.large * 4 * root.clockScale)
