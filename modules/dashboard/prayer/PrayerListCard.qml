@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -75,6 +76,7 @@ Item {
                 }
 
                 CitySearch {
+                    id: citySearch
                     visible: root.searchOpen
                     Layout.fillWidth: true
                     onQueryEdited: q => root.query = q
@@ -110,21 +112,22 @@ Item {
     StyledRect {
         id: cityMenu
 
+        readonly property point inputPos: citySearch.mapToItem(root, 0, 0)
+        readonly property color menuColor: Colours.layer(Colours.palette.m3surfaceContainerHigh, 1)
+        readonly property color menuBorder: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+
         visible: root.searchOpen && root.cityResults.length > 0
         z: 20
 
-        anchors.right: parent.right
-        anchors.left: parent.left
-        anchors.leftMargin: Tokens.padding.largeIncreased
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 62
-
+        x: inputPos.x
+        y: inputPos.y - implicitHeight - 7
+        width: citySearch.width
         implicitHeight: root.visibleResults * 32 + Tokens.spacing.extraSmall * 2
 
-        color: Colours.layer(Colours.palette.m3surfaceContainerHigh, 1)
+        color: menuColor
         radius: Tokens.rounding.medium
         border.width: 1
-        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+        border.color: menuBorder
 
         CityResultsList {
             anchors.fill: parent
@@ -135,6 +138,25 @@ Item {
                 PrayerTimes.setCity(name);
                 root.searchOpen = false;
                 root.query = "";
+            }
+        }
+
+        Shape {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: -5
+            width: 12
+            height: 6
+
+            ShapePath {
+                strokeColor: cityMenu.menuBorder
+                strokeWidth: 1
+                fillColor: cityMenu.menuColor
+                startX: 0
+                startY: 0
+                PathLine { x: 6; y: 6 }
+                PathLine { x: 12; y: 0 }
+                PathLine { x: 0; y: 0 }
             }
         }
     }
