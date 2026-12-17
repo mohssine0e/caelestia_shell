@@ -140,7 +140,6 @@ function defaultSettings() {
         version: 1,
         enabled: true,
         location: {
-            enabled: false,
             mode: "manual",
             latitude: null,
             longitude: null,
@@ -250,8 +249,7 @@ function normalizeSettings(raw) {
         version: 1,
         enabled: _bool(src.enabled, defaults.enabled),
         location: {
-            enabled: _bool(location.enabled, false),
-            mode: _inList(location.mode, ["manual", "auto"], "manual"),
+            mode: "manual",
             latitude: latitude,
             longitude: longitude,
             label: _string(location.label, "").slice(0, 80),

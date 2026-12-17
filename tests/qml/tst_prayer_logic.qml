@@ -107,13 +107,13 @@ TestCase {
 
     function test_normalizeSettingsKeepsValidValues() {
         const s = Logic.normalizeSettings({
-            location: { mode: "auto", latitude: 33.5, longitude: -7.5, label: "Casablanca", timezone: "Africa/Casablanca" },
+            location: { mode: "manual", latitude: 33.5, longitude: -7.5, label: "Casablanca", timezone: "Africa/Casablanca" },
             method: "morocco",
             madhab: "hanafi",
             adjustments: { fajr: 2 },
             notifications: { enabled: true, pre_minutes: 10, skipped_prayer_key: "2026-12-17:asr" }
         });
-        compare(s.location.mode, "auto");
+        compare(s.location.mode, "manual");
         compare(s.location.latitude, 33.5);
         compare(s.location.longitude, -7.5);
         compare(s.method, "morocco");
@@ -270,12 +270,11 @@ TestCase {
         compare(Logic.nextNotification(base, disabled, now), null);
     }
 
-    function test_locationEnabledAndCitySearch() {
+    function test_citySearch() {
         const defaults = Logic.defaultSettings();
-        compare(defaults.location.enabled, false);
-        const on = Logic.normalizeSettings({ location: { enabled: true, mode: "auto" } });
-        compare(on.location.enabled, true);
-        compare(on.location.mode, "auto");
+        compare(defaults.location.mode, "manual");
+        const normalized = Logic.normalizeSettings({ location: { mode: "auto" } });
+        compare(normalized.location.mode, "manual");
         const fes = Logic.findCity("Fes");
         verify(fes !== null);
         compare(fes.latitude, 34.0181);

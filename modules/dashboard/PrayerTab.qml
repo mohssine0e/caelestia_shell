@@ -74,16 +74,10 @@ Item {
         visible: root.showEmpty
         icon: "location_on"
         title: Tr.tr("Prayer times")
-        message: PrayerTimes.locationError.length > 0
-            ? PrayerTimes.locationError
-            : Tr.tr("Set your location to see prayer times.")
-        primaryText: Tr.tr("Set location")
+        message: Tr.tr("Choose your city to see prayer times.")
+        primaryText: Tr.tr("Choose city")
         primaryIcon: "location_on"
-        secondaryText: Tr.tr("Use my location")
-        secondaryIcon: "my_location"
-        busy: PrayerTimes.locating
         onPrimaryClicked: root.settingsOpen = true
-        onSecondaryClicked: PrayerTimes.useMyLocation()
     }
 
     PrayerEmptyState {

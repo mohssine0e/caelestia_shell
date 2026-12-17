@@ -60,22 +60,6 @@ Item {
                     Layout.fillWidth: true
                 }
 
-                CircularIndicator {
-                    visible: PrayerTimes.locating
-                    running: visible
-                    implicitSize: 20
-                }
-
-                IconTextButton {
-                    id: locateButton
-                    type: IconTextButton.Tonal
-                    icon: "my_location"
-                    text: Tr.tr("Use my location")
-                    font: Tokens.font.label.medium
-                    disabled: PrayerTimes.locating
-                    onClicked: PrayerTimes.useMyLocation()
-                }
-
                 IconButton {
                     id: bellButton
                     type: IconButton.Tonal

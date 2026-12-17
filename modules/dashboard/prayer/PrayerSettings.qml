@@ -169,33 +169,12 @@ Item {
                         }
                     }
 
-                    ToggleRow {
-                        text: Tr.tr("Hardware location tracking")
-                        checked: PrayerTimes.locationEnabled
-                        onToggled: value => PrayerTimes.setLocationEnabled(value)
-                    }
-
-                    RowLayout {
+                    StyledText {
                         Layout.fillWidth: true
-                        spacing: Tokens.spacing.small
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: PrayerTimes.locationError.length > 0
-                                ? PrayerTimes.locationError
-                                : Tr.tr("Uses hardware location (GPS/WiFi), never IP location. Select a city to use offline.")
-                            font: Tokens.font.label.small
-                            color: PrayerTimes.locationError.length > 0
-                                ? Colours.palette.m3error
-                                : Colours.palette.m3onSurfaceVariant
-                            wrapMode: Text.Wrap
-                        }
-
-                        CircularIndicator {
-                            visible: PrayerTimes.locating
-                            running: visible
-                            implicitSize: 18
-                        }
+                        text: Tr.tr("Select a Moroccan city. Times use the system timezone (Africa/Casablanca in Morocco).")
+                        font: Tokens.font.label.small
+                        color: Colours.palette.m3onSurfaceVariant
+                        wrapMode: Text.Wrap
                     }
 
                     SectionTitle {
