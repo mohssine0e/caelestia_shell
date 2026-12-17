@@ -6,7 +6,6 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
-import qs.services
 
 Item {
     id: root
@@ -17,67 +16,71 @@ Item {
 
     signal selected(string name)
 
-    implicitHeight: Math.min(results.length, maxRows) * 32
+    readonly property var shown: results.slice(0, maxRows)
 
-    ListView {
-        anchors.fill: parent
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        spacing: 0
-        model: root.results
+    implicitHeight: shown.length * 32
 
-        delegate: Item {
-            id: cityRow
+    Column {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
 
-            required property var modelData
+        Repeater {
+            model: root.shown
 
-            readonly property bool selected: root.selectedName === cityRow.modelData.name
+            delegate: Item {
+                id: cityRow
 
-            width: ListView.view.width
-            height: 32
+                required property var modelData
 
-            Rectangle {
-                anchors.fill: parent
-                radius: Tokens.rounding.small
-                color: Colours.palette.m3onSurface
-                opacity: cityMouse.pressed ? 0.12 : cityMouse.containsMouse ? 0.06 : 0
+                readonly property bool selected: root.selectedName === cityRow.modelData.name
 
-                Behavior on opacity {
-                    Anim {
-                        type: Anim.FastEffects
+                width: parent ? parent.width : 0
+                height: 32
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.rounding.small
+                    color: Colours.palette.m3onSurface
+                    opacity: cityMouse.pressed ? 0.12 : cityMouse.containsMouse ? 0.06 : 0
+
+                    Behavior on opacity {
+                        Anim {
+                            type: Anim.FastEffects
+                        }
                     }
                 }
-            }
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Tokens.padding.small
-                anchors.rightMargin: Tokens.padding.small
-                spacing: Tokens.spacing.small
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: Tokens.padding.small
+                    anchors.rightMargin: Tokens.padding.small
+                    spacing: Tokens.spacing.small
 
-                StyledText {
-                    Layout.fillWidth: true
-                    text: cityRow.modelData.name
-                    font: cityRow.selected
-                        ? Tokens.font.body.builders.small.weight(Font.DemiBold).build()
-                        : Tokens.font.body.small
-                    color: cityRow.selected ? Colours.palette.m3primary : Colours.palette.m3onSurface
-                    elide: Text.ElideRight
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: cityRow.modelData.name
+                        font: cityRow.selected
+                            ? Tokens.font.body.builders.small.weight(Font.DemiBold).build()
+                            : Tokens.font.body.small
+                        color: cityRow.selected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                        elide: Text.ElideRight
+                    }
+
+                    MaterialIcon {
+                        visible: cityRow.selected
+                        text: "check"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.builders.small.weight(Font.DemiBold).build()
+                    }
                 }
 
-                MaterialIcon {
-                    visible: cityRow.selected
-                    text: "check"
-                    color: Colours.palette.m3primary
-                    fontStyle: Tokens.font.icon.builders.small.weight(Font.DemiBold).build()
+                MouseArea {
+                    id: cityMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: root.selected(cityRow.modelData.name)
                 }
-            }
-
-            MouseArea {
-                id: cityMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: root.selected(cityRow.modelData.name)
             }
         }
     }

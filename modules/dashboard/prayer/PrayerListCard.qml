@@ -93,6 +93,7 @@ Item {
                 }
 
                 Item {
+                    visible: !root.searchOpen
                     Layout.fillWidth: true
                 }
 

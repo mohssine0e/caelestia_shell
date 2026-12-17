@@ -21,18 +21,17 @@ Item {
     StyledTextField {
         id: field
 
-        anchors.left: parent.left
-        anchors.right: closeButton.left
-        anchors.rightMargin: Tokens.spacing.extraSmall
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.fill: parent
 
         placeholderText: Tr.tr("Search city...")
         placeholderFloats: false
         horizontalPadding: 10
-        verticalPadding: 5
+        verticalPadding: 6
+        rightPadding: closeButton.width + Tokens.spacing.extraSmall
         borderWidth: 1
         radius: Tokens.rounding.small
         font: Tokens.font.body.small
+        clip: true
         onTextEdited: root.queryEdited(text)
         onAccepted: root.accepted(text)
         Keys.onEscapePressed: root.cancelled()
@@ -41,9 +40,11 @@ Item {
     IconButton {
         id: closeButton
         anchors.right: parent.right
+        anchors.rightMargin: Tokens.padding.extraSmall
         anchors.verticalCenter: parent.verticalCenter
         type: IconButton.Text
         icon: "close"
+        padding: Tokens.padding.extraSmall
         onClicked: root.cancelled()
     }
 
