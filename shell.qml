@@ -36,6 +36,7 @@ ShellRoot {
         Brightness;
         BetterLyrics;
         LyricsSource;
+        PrayerTimes;
 
         if (GlobalConfig.utilities.vpn.enabled)
             VPN;

@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.filedialog
+import qs.services
 
 Item {
     id: root
@@ -34,6 +35,12 @@ Item {
                 iconName: "speed",
                 text: Tr.tr("Performance"),
                 enabled: Config.dashboard.showPerformance
+            },
+            {
+                component: prayerComponent,
+                iconName: "mosque",
+                text: Tr.tr("Prayer"),
+                enabled: PrayerTimes.enabled
             },
         ];
         return allTabs.filter(tab => tab.enabled);
@@ -172,6 +179,12 @@ Item {
                 id: performanceComponent
 
                 Performance {}
+            }
+
+            Component {
+                id: prayerComponent
+
+                PrayerTab {}
             }
 
             Behavior on contentX {
