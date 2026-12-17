@@ -29,6 +29,8 @@ Item {
     property string errorMessage: ""
     property var request: ({})
     property bool reloadQueued: false
+    // Smart-topic state: set when user submits a topic that already exists
+    property string existingTopic: ""
     readonly property var topics: {
         const names = [];
         for (const item of root.lessons)
@@ -43,16 +45,10 @@ Item {
         return !q || topic.toLowerCase().includes(q) || root.lessons.some(item => item.topic === topic && (item.title.toLowerCase().includes(q) || item.subconcept.toLowerCase().includes(q)));
     })
 
-    // ── Content search ─────────────────────────────────────────
-    // The field used to filter lesson titles only; from two characters on it
-    // searches the lesson bodies too, via markdown_lessons.py search.
     property var searchResults: []
     property string searchQuery: ""
     property bool searchRunning: false
     readonly property bool searching: root.searchQuery.length >= 2
-
-    // Last lesson read, offered as a resume chip.
-    property var readingLast: null
 
     readonly property var unseenByTopic: {
         const counts = ({});
@@ -90,6 +86,7 @@ Item {
         root.selectedTopic = topic;
         root.selectedLessonId = "";
         root.selectedSection = "";
+        root.existingTopic = "";
     }
 
     function openLesson(id, section = ""): void {
@@ -146,6 +143,21 @@ Item {
         indexProcess.running = true;
     }
 
+    function submitTopic(): void {
+        const topic = generateText.text.trim();
+        if (!topic) return;
+        // If topic already exists locally, route to suggest-additions instead of generating
+        const existing = root.topics.find(t => t.toLowerCase() === topic.toLowerCase());
+        if (existing) {
+            root.existingTopic = existing;
+            root.selectTopic(existing);
+            root.run("suggest-additions", { topic: existing });
+            return;
+        }
+        root.existingTopic = "";
+        root.run("generate", { topic: topic });
+    }
+
     function finish(text): void {
         try {
             const result = JSON.parse(text);
@@ -153,16 +165,31 @@ Item {
                 root.errorMessage = result.error || qsTr("The lesson action failed.");
             } else {
                 root.lessons = result.lessons || [];
-                if (result.reading !== undefined)
-                    root.readingLast = result.reading?.last ?? null;
                 if (root.request.action === "delete-lesson" || root.request.action === "delete-topic") {
                     root.pendingDeleteLessonId = "";
                     root.pendingDeleteTopic = "";
                 }
                 if (root.request.action === "generate") {
+                    if (result.action === "exists") {
+                        root.existingTopic = result.topic || "";
+                        if (root.existingTopic)
+                            root.selectTopic(root.existingTopic);
+                        generateText.text = "";
+                        root.generateOpen = true;
+                    } else {
+                        generateText.text = "";
+                        root.generateOpen = false;
+                        root.existingTopic = "";
+                        root.selectTopic(root.lessons.find(item => item.id === result.lesson_id)?.topic || "");
+                    }
+                } else if (root.request.action === "suggest-additions") {
                     generateText.text = "";
                     root.generateOpen = false;
-                    root.selectTopic(root.lessons.find(item => item.id === result.lesson_id)?.topic || "");
+                    root.existingTopic = "";
+                    if (result.topic)
+                        root.selectTopic(result.topic);
+                    if (result.lesson_id)
+                        root.openLesson(result.lesson_id);
                 } else if (!root.selectedTopic || !root.topics.includes(root.selectedTopic)) {
                     root.selectTopic(root.visibleTopics[0] || root.topics[0] || "");
                 } else if (root.selectedLessonId && !root.selectedLesson) {
@@ -188,8 +215,6 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: root.finish(text)
         }
-        // Closing stdin after each write would otherwise leave it closed for
-        // every later action, which needs a payload.
         onExited: stdinEnabled = true
     }
 
@@ -201,7 +226,6 @@ Item {
                 query: root.searchQuery,
                 limit: 40
             }) + "\n");
-            // Closing stdin gives the script its EOF; reopen it for the next run.
             stdinEnabled = false;
             root.searchRunning = true;
         }
@@ -250,6 +274,7 @@ Item {
         if (visible) {
             root.generateOpen = false;
             generateText.text = "";
+            root.existingTopic = "";
             root.run("list");
             root.forceActiveFocus();
         }
@@ -297,38 +322,7 @@ Item {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 8
                 spacing: 8
-                Rectangle {
-                    id: continueChip
 
-                    visible: !!root.readingLast && !root.searching
-                    Layout.preferredWidth: visible ? continueLabel.implicitWidth + 18 : 0
-                    implicitHeight: 27
-                    radius: 7
-                    color: Colours.palette.m3primaryContainer
-                    border.width: 1
-                    border.color: Qt.alpha(Colours.palette.m3primary, 0.5)
-
-                    StyledText {
-                        id: continueLabel
-
-                        anchors.centerIn: parent
-                        text: Tr.tr("Continue · %1").arg(root.readingLast ? (root.readingLast.subconcept || root.readingLast.title || "") : "")
-                        color: Colours.palette.m3onPrimaryContainer
-                        font: Tokens.font.label.small
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const last = root.readingLast;
-                            if (!last)
-                                return;
-                            root.selectTopic(last.topic);
-                            root.openLesson(last.id, last.section);
-                        }
-                    }
-                }
                 Item {
                     id: topicStrip
                     Layout.fillWidth: true
@@ -367,8 +361,6 @@ Item {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.selectTopic(topicPill.modelData)
                                     }
-                                    // Unread marker: this topic has a lesson whose content
-                                    // changed or that has never been read.
                                     Rectangle {
                                         width: 5
                                         height: 5
@@ -430,6 +422,7 @@ Item {
                     font: Tokens.font.icon.small
                     onClicked: {
                         root.generateOpen = true;
+                        root.existingTopic = "";
                         Qt.callLater(() => generateText.forceActiveFocus());
                     }
                 }
@@ -476,19 +469,15 @@ Item {
                             if (!text.trim() && !indexProcess.running)
                                 root.generateOpen = false;
                         }
-                        onAccepted: {
-                            const topic = text.trim();
-                            if (topic)
-                                root.run("generate", {
-                                    topic: topic
-                                });
-                        }
+                        onAccepted: root.submitTopic()
                     }
                     StyledText {
                         anchors.left: generateText.left
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !generateText.text && (!generateText.activeFocus || indexProcess.running)
-                        text: indexProcess.running ? qsTr("Generating…") : qsTr("AI generate topic…")
+                        text: indexProcess.running
+                            ? (root.existingTopic ? qsTr("Suggesting additions…") : qsTr("Generating…"))
+                            : (root.existingTopic ? qsTr("Suggest additions…") : qsTr("AI generate topic…"))
                         color: Colours.palette.m3onSurfaceVariant
                         font: Qt.font({
                             family: Tokens.font.body.small.family,
@@ -811,13 +800,8 @@ Item {
                 }
             }
         }
-        // ── Content search results ─────────────────────────────
-        // Shown instead of the index or a lesson while the query has two or
-        // more characters, so a phrase inside a lesson can be found and opened
-        // at the section that contains it.
         Flickable {
             id: searchResultsView
-
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
@@ -829,51 +813,38 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-
             Column {
                 id: resultsColumn
-
                 width: parent.width
                 spacing: 6
-
                 StyledText {
                     text: root.searchRunning ? Tr.tr("Searching…") : (root.searchResults.length === 0 ? Tr.tr("No match in lesson content.") : Tr.tr("%1 match(es)").arg(root.searchResults.length))
                     color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.label.small
                 }
-
                 Repeater {
                     model: root.searchResults
-
                     delegate: Rectangle {
                         required property var modelData
-
                         width: resultsColumn.width
                         implicitHeight: resultColumn.implicitHeight + 14
                         radius: 7
                         color: resultHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainerLow
                         border.width: 1
                         border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
-
-                        HoverHandler {
-                            id: resultHover
-                        }
-
+                        HoverHandler { id: resultHover }
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.openSearchResult(modelData)
                         }
-
                         Column {
                             id: resultColumn
-
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.margins: 8
                             spacing: 2
-
                             StyledText {
                                 width: parent.width
                                 text: modelData.topic + " · " + modelData.subconcept + (modelData.section ? " — " + modelData.section : "")
@@ -881,7 +852,6 @@ Item {
                                 font: Tokens.font.label.small
                                 elide: Text.ElideRight
                             }
-
                             StyledText {
                                 width: parent.width
                                 text: modelData.snippet
@@ -920,6 +890,7 @@ Item {
             if (generateText.activeFocus) {
                 generateText.text = "";
                 root.generateOpen = false;
+                root.existingTopic = "";
                 root.forceActiveFocus();
             } else if (searchText.activeFocus) {
                 root.forceActiveFocus();

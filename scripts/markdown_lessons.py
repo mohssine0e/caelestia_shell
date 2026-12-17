@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -27,6 +28,26 @@ STATE = Path(os.environ.get('CAELESTIA_LESSONS_STATE',
 META = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 HEADING = re.compile(r'^## (.+?)\s*$', re.M)
 SLUG = re.compile(r'[^a-z0-9]+')
+
+# ── Topic alias table (canonical = existing topic name lowercased) ──────────
+TOPIC_ALIASES: dict[str, str] = {
+    'k8s': 'kubernetes',
+    'kube': 'kubernetes',
+    'kubectl': 'kubernetes',
+    'postgres': 'postgresql',
+    'psql': 'postgresql',
+    'js': 'javascript',
+    'ts': 'typescript',
+    'node': 'javascript',
+    'nodejs': 'javascript',
+    'py': 'python',
+    'golang': 'go',
+    'cpp': 'c++',
+    'docker-compose': 'docker',
+    'compose': 'docker',
+    'gh': 'github',
+    'gitlab-ci': 'gitlab',
+}
 
 
 def slug(value: str) -> str:
@@ -167,20 +188,12 @@ def lesson(lesson_id: str) -> tuple[dict[str, Any], Path, str]:
 
 def read_state() -> dict[str, Any]:
     if not STATE.exists():
-        return {'suggestions': [], 'undo': {}, 'reading': {'last': None, 'seen': {}}}
+        return {'suggestions': [], 'undo': {}}
     result = json.loads(STATE.read_text(encoding='utf-8'))
     if not isinstance(result, dict):
         raise ValueError('Invalid lesson state file.')
     result.setdefault('suggestions', [])
     result.setdefault('undo', {})
-    reading = result.get('reading')
-    if not isinstance(reading, dict):
-        reading = {}
-    reading.setdefault('last', None)
-    reading.setdefault('seen', {})
-    if not isinstance(reading['seen'], dict):
-        reading['seen'] = {}
-    result['reading'] = reading
     return result
 
 
@@ -197,8 +210,73 @@ def snippet(text: str, at: int, length: int) -> str:
     return out
 
 
+# ── Smart topic resolution ──────────────────────────────────────────────────
+def _normalize_topic(value: str) -> str:
+    v = value.casefold().strip()
+    v = re.sub(r'[^a-z0-9+#\s-]', ' ', v)
+    v = re.sub(r'\s+', ' ', v).strip()
+    return v
+
+
+def _topic_tokens(value: str) -> set[str]:
+    return {t for t in re.split(r'[\s_-]+', _normalize_topic(value)) if len(t) >= 2}
+
+
+def resolve_existing_topic(query: str, existing_topics: list[str]) -> str | None:
+    """Map a user query to an existing topic name if it clearly belongs there.
+
+    Returns the canonical topic string (as stored), or None for a genuinely new topic.
+    """
+    if not query or not existing_topics:
+        return None
+    q_norm = _normalize_topic(query)
+    if not q_norm:
+        return None
+
+    # 1. Exact normalized match
+    for topic in existing_topics:
+        if _normalize_topic(topic) == q_norm:
+            return topic
+
+    # 2. Alias resolution
+    alias_target = TOPIC_ALIASES.get(q_norm)
+    if alias_target:
+        for topic in existing_topics:
+            if _normalize_topic(topic) == alias_target:
+                return topic
+
+    # 3. Token containment (both directions) — "Kubernetes Basics" → "Kubernetes"
+    q_tokens = _topic_tokens(query)
+    for topic in existing_topics:
+        t_tokens = _topic_tokens(topic)
+        if not t_tokens:
+            continue
+        if t_tokens <= q_tokens or q_tokens <= t_tokens:
+            # Require at least one meaningful token of length >= 3
+            if any(len(t) >= 3 for t in (t_tokens & q_tokens)):
+                return topic
+
+    # 4. Prefix / substring containment on normalized strings
+    for topic in existing_topics:
+        t_norm = _normalize_topic(topic)
+        if len(t_norm) >= 4 and (q_norm.startswith(t_norm) or t_norm in q_norm):
+            return topic
+
+    # 5. Fuzzy match
+    best_topic = None
+    best_ratio = 0.0
+    for topic in existing_topics:
+        ratio = difflib.SequenceMatcher(None, q_norm, _normalize_topic(topic)).ratio()
+        if ratio > best_ratio:
+            best_ratio = ratio
+            best_topic = topic
+    if best_topic and best_ratio >= 0.72:
+        return best_topic
+
+    return None
+
+
 def search_lessons(payload: dict[str, Any]) -> dict[str, Any]:
-    """Find a phrase in lesson bodies and headings, not only in titles."""
     query = str(payload.get('query') or '').strip()
     if len(query) < 2:
         return {'success': True, 'query': query, 'results': [], 'total': 0}
@@ -254,21 +332,6 @@ def search_lessons(payload: dict[str, Any]) -> dict[str, Any]:
     return {'success': True, 'query': query, 'results': results, 'total': len(results)}
 
 
-def read_response(payload: dict[str, Any]) -> dict[str, Any]:
-    """Read a lesson and record it as seen and as the resume point."""
-    result = response(str(payload.get('id', '')))
-    if not result.get('success'):
-        return result
-    state = read_state()
-    reading = state['reading']
-    reading['seen'][result['lesson']['id']] = result['revision']
-    reading['last'] = {'id': result['lesson']['id'],
-                       'section': str(payload.get('section') or '').strip(),
-                       'at': datetime.now(timezone.utc).isoformat()}
-    write_state(state)
-    return result
-
-
 def response(lesson_id: str) -> dict[str, Any]:
     entry, _, text = lesson(lesson_id)
     state = read_state()
@@ -279,21 +342,8 @@ def response(lesson_id: str) -> dict[str, Any]:
 
 def list_response() -> dict[str, Any]:
     sync_captures()
-    state = read_state()
-    reading = state['reading']
-    seen = reading['seen']
     entries = lessons()
-    for entry in entries:
-        entry['unseen'] = seen.get(entry['id']) != entry['revision']
-    last = reading['last']
-    last_summary = None
-    if isinstance(last, dict) and last.get('id'):
-        match = next((entry for entry in entries if entry['id'] == last['id']), None)
-        if match is not None:
-            last_summary = {'id': match['id'], 'topic': match['topic'],
-                            'subconcept': match['subconcept'], 'title': match['title'],
-                            'section': str(last.get('section') or '')}
-    return {'success': True, 'lessons': entries, 'reading': {'last': last_summary}}
+    return {'success': True, 'lessons': entries}
 
 
 def save(payload: dict[str, Any]) -> dict[str, Any]:
@@ -385,6 +435,12 @@ def delete_lessons(payload: dict[str, Any], whole_topic: bool = False) -> dict[s
     return {'success': True, 'deleted_count': len(selected), 'lessons': lessons()}
 
 
+def find_topic(topic_name: str) -> list[dict[str, Any]]:
+    """Return lessons belonging to a topic (case-insensitive, exact)."""
+    t = topic_name.strip().casefold()
+    return [e for e in lessons() if e['topic'].casefold() == t]
+
+
 def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     query = str(payload.get('topic', '')).strip()
     if not query or len(query) > 120 or notes_backend._detect_sensitive_content(query):
@@ -392,11 +448,25 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     course_slug = slug(query)
     if not course_slug:
         raise ValueError('Enter a topic with letters or numbers.')
-    if any(item['topic'].casefold() == query.casefold() for item in lessons()):
-        raise ValueError('This topic already has lessons. Open it and use Fill gaps.')
+
+    # ── Smart resolution: does this actually belong to an existing topic? ──
+    existing_topics = list({e['topic'] for e in lessons()})
+    resolved = resolve_existing_topic(query, existing_topics)
+    if resolved:
+        existing_lessons = find_topic(resolved)
+        return {
+            'success': True,
+            'action': 'exists',
+            'topic': resolved,
+            'lesson_count': len(existing_lessons),
+            'message': f'Topic "{resolved}" already has {len(existing_lessons)} lesson(s). Use "Suggest additions" instead.',
+            'lessons': lessons(),
+        }
+
     target = ROOT / course_slug
     if target.exists():
         raise ValueError('A course folder with this name already exists.')
+
     system = (
         'Create a technically accurate, engineer-focused learning course for the requested topic. '
         'Return only JSON: {"title":"Topic title","lessons":[{"subconcept":"Name",'
@@ -469,7 +539,25 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     finally:
         if temp_dir.exists():
             shutil.rmtree(temp_dir)
-    return {'success': True, 'course': manifest, 'lesson_id': prepared[0][2], 'lessons': lessons()}
+    return {'success': True, 'action': 'created', 'course': manifest,
+            'lesson_id': prepared[0][2], 'lessons': lessons()}
+
+
+def suggest_additions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Run fill-gap review on the first lesson of an existing topic and return suggestions."""
+    query = str(payload.get('topic', '')).strip()
+    if not query:
+        raise ValueError('Topic is required.')
+    existing_topics = list({e['topic'] for e in lessons()})
+    resolved = resolve_existing_topic(query, existing_topics) or query
+    existing = find_topic(resolved)
+    if not existing:
+        raise ValueError('Topic not found.')
+    first = existing[0]
+    result = review({'id': first['id'], 'question': 'Find important gaps'}, fill=True)
+    result['topic'] = first['topic']
+    result['lesson_id'] = first['id']
+    return result
 
 
 def section_end(text: str, heading: str) -> int:
@@ -691,12 +779,13 @@ def main() -> int:
         payload = json.loads(sys.stdin.read() or '{}')
         result = {
             'list': list_response,
-            'read': lambda: read_response(payload),
+            'read': lambda: response(str(payload.get('id', ''))),
             'search': lambda: search_lessons(payload),
             'save': lambda: save(payload),
             'delete-lesson': lambda: delete_lessons(payload),
             'delete-topic': lambda: delete_lessons(payload, True),
             'generate': lambda: generate_course(payload),
+            'suggest-additions': lambda: suggest_additions(payload),
             'ask': lambda: review(payload),
             'fill': lambda: review(payload, True),
             'accept': lambda: accept(payload),
