@@ -56,6 +56,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.small
 
+                IconTextButton {
+                    type: IconTextButton.Tonal
+                    icon: "location_on"
+                    text: PrayerTimes.locationLabel
+                    font: Tokens.font.label.medium
+                    onClicked: root.settingsRequested()
+                }
+
                 Item {
                     Layout.fillWidth: true
                 }

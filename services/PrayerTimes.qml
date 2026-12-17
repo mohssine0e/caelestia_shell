@@ -41,6 +41,11 @@ Singleton {
 
     readonly property string nextKey: nextPrayer ? nextPrayer.key : ""
     readonly property string nextDate: nextPrayer ? nextPrayer.date : ""
+    readonly property bool nextIsTomorrow: {
+        if (!nextPrayer || !todayDay)
+            return false;
+        return nextPrayer.date !== todayDay.date;
+    }
     readonly property string nextTimeText: nextPrayer ? Logic.formatTimeFromIso(nextPrayer.iso, use12h) : "--:--"
     readonly property string previousKey: previousEvent ? previousEvent.key : ""
     readonly property string previousTimeText: previousEvent ? Logic.formatTimeFromIso(previousEvent.iso, use12h) : ""
@@ -85,12 +90,9 @@ Singleton {
     }
     readonly property string methodLabel: Tr.tr(Logic.methodLabel(settings.method))
     readonly property string footerText: {
-        const parts = [];
+        const parts = [methodLabel];
         if (coordinatesText.length > 0)
             parts.push(coordinatesText);
-        if (locationLabel.length > 0 && locationLabel !== coordinatesText)
-            parts.push(locationLabel);
-        parts.push(methodLabel);
         return parts.join(" · ");
     }
     readonly property bool nextMuted: Logic.isSkipped(settings, nextPrayer)

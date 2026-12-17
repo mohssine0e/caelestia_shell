@@ -11,7 +11,7 @@ Item {
     id: root
 
     implicitWidth: 960
-    implicitHeight: 400
+    implicitHeight: 340
 
     property bool settingsOpen: false
 

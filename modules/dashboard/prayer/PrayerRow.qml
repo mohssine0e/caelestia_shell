@@ -26,7 +26,7 @@ Item {
         return Colours.palette.m3onSurface;
     }
 
-    implicitHeight: 38
+    implicitHeight: 34
 
     StyledRect {
         anchors.fill: parent
