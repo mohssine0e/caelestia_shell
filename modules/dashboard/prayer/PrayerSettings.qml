@@ -17,12 +17,9 @@ Item {
 
     readonly property var settings: PrayerTimes.settings
 
-    function _methodOptions() {
-        return Logic.METHOD_IDS.map(id => ({ value: id, label: Tr.tr(Logic.methodLabel(id)) }));
-    }
-    function _madhabOptions() {
-        return Logic.MADHAB_IDS.map(id => ({ value: id, label: Tr.tr(Logic.MADHAB_LABELS[id]) }));
-    }
+    property string cityQuery: ""
+    readonly property var cityResults: Logic.searchCities(cityQuery)
+
     function _highLatOptions() {
         return Logic.HIGH_LATITUDE_IDS.map(id => ({ value: id, label: Tr.tr(Logic.HIGH_LATITUDE_LABELS[id]) }));
     }
@@ -34,32 +31,6 @@ Item {
             value: String(min),
             label: min === 0 ? Tr.tr("Off") : Tr.tr("%1 minutes before").arg(min)
         }));
-    }
-    function _locationModeOptions() {
-        return [
-            { value: "manual", label: Tr.tr("Manual") },
-            { value: "auto", label: Tr.tr("Automatic") }
-        ];
-    }
-
-    function _syncLocationFields() {
-        if (!latField.activeFocus)
-            latField.text = settings.location.latitude !== null ? String(settings.location.latitude) : "";
-        if (!lonField.activeFocus)
-            lonField.text = settings.location.longitude !== null ? String(settings.location.longitude) : "";
-        if (!labelField.activeFocus)
-            labelField.text = settings.location.label || "";
-        if (!tzField.activeFocus)
-            tzField.text = settings.location.timezone || "";
-    }
-
-    Component.onCompleted: _syncLocationFields()
-
-    Connections {
-        target: PrayerTimes
-        function onSettingsChanged() {
-            root._syncLocationFields();
-        }
     }
 
     StyledRect {
@@ -116,77 +87,92 @@ Item {
                         text: Tr.tr("Location")
                     }
 
-                    SelectorRow {
-                        label: Tr.tr("Location source")
-                        options: root._locationModeOptions()
-                        value: root.settings.location.mode
-                        onSelected: value => {
-                            PrayerTimes.setSetting("location.mode", value);
-                            if (value === "auto")
-                                PrayerTimes.useMyLocation();
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: PrayerTimes.hasLocation
+                            ? Tr.tr("Selected: %1 (%2)").arg(PrayerTimes.locationLabel).arg(PrayerTimes.coordinatesText)
+                            : Tr.tr("No location selected")
+                        font: Tokens.font.body.small
+                        color: Colours.palette.m3onSurface
+                        elide: Text.ElideRight
+                    }
+
+                    StyledTextField {
+                        id: citySearch
+                        Layout.fillWidth: true
+                        placeholderText: Tr.tr("Search city...")
+                        placeholderFloats: false
+                        horizontalPadding: 10
+                        verticalPadding: 5
+                        borderWidth: 1
+                        radius: Tokens.rounding.small
+                        font: Tokens.font.body.small
+                        text: root.cityQuery
+                        onTextEdited: root.cityQuery = text
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 148
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        spacing: 0
+                        model: root.cityResults
+
+                        delegate: Item {
+                            id: cityRow
+
+                            required property var modelData
+
+                            readonly property bool selected: root.settings.location.label === cityRow.modelData.name
+
+                            width: ListView.view.width
+                            height: 30
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Tokens.rounding.small
+                                color: Colours.palette.m3onSurface
+                                opacity: cityMouse.pressed ? 0.12 : cityMouse.containsMouse ? 0.06 : 0
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Tokens.padding.small
+                                anchors.rightMargin: Tokens.padding.small
+                                spacing: Tokens.spacing.small
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: cityRow.modelData.name
+                                    font: cityRow.selected
+                                        ? Tokens.font.body.builders.small.weight(Font.DemiBold).build()
+                                        : Tokens.font.body.small
+                                    color: cityRow.selected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                                    elide: Text.ElideRight
+                                }
+
+                                MaterialIcon {
+                                    visible: cityRow.selected
+                                    text: "check"
+                                    color: Colours.palette.m3primary
+                                    fontStyle: Tokens.font.icon.builders.small.weight(Font.DemiBold).build()
+                                }
+                            }
+
+                            MouseArea {
+                                id: cityMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: PrayerTimes.setCity(cityRow.modelData.name)
+                            }
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spacing.small
-
-                        StyledTextField {
-                            id: latField
-                            Layout.fillWidth: true
-                            placeholderText: Tr.tr("Latitude")
-                            placeholderFloats: false
-                            horizontalPadding: 10
-                            verticalPadding: 5
-                            borderWidth: 1
-                            radius: Tokens.rounding.small
-                            font: Tokens.font.body.small
-                            onEditingFinished: PrayerTimes.setSetting("location.latitude", text === "" ? null : Number(text))
-                        }
-
-                        StyledTextField {
-                            id: lonField
-                            Layout.fillWidth: true
-                            placeholderText: Tr.tr("Longitude")
-                            placeholderFloats: false
-                            horizontalPadding: 10
-                            verticalPadding: 5
-                            borderWidth: 1
-                            radius: Tokens.rounding.small
-                            font: Tokens.font.body.small
-                            onEditingFinished: PrayerTimes.setSetting("location.longitude", text === "" ? null : Number(text))
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spacing.small
-
-                        StyledTextField {
-                            id: labelField
-                            Layout.fillWidth: true
-                            placeholderText: Tr.tr("City label (optional)")
-                            placeholderFloats: false
-                            horizontalPadding: 10
-                            verticalPadding: 5
-                            borderWidth: 1
-                            radius: Tokens.rounding.small
-                            font: Tokens.font.body.small
-                            onEditingFinished: PrayerTimes.setSetting("location.label", text)
-                        }
-
-                        StyledTextField {
-                            id: tzField
-                            Layout.preferredWidth: 150
-                            placeholderText: Tr.tr("Timezone (optional)")
-                            placeholderFloats: false
-                            horizontalPadding: 10
-                            verticalPadding: 5
-                            borderWidth: 1
-                            radius: Tokens.rounding.small
-                            font: Tokens.font.body.small
-                            onEditingFinished: PrayerTimes.setSetting("location.timezone", text.trim())
-                        }
+                    ToggleRow {
+                        text: Tr.tr("Hardware location tracking")
+                        checked: PrayerTimes.locationEnabled
+                        onToggled: value => PrayerTimes.setLocationEnabled(value)
                     }
 
                     RowLayout {
@@ -197,7 +183,7 @@ Item {
                             Layout.fillWidth: true
                             text: PrayerTimes.locationError.length > 0
                                 ? PrayerTimes.locationError
-                                : Tr.tr("Times are shown in the timezone above, or the system timezone when empty.")
+                                : Tr.tr("Uses hardware location (GPS/WiFi), never IP location. Select a city to use offline.")
                             font: Tokens.font.label.small
                             color: PrayerTimes.locationError.length > 0
                                 ? Colours.palette.m3error
@@ -210,33 +196,17 @@ Item {
                             running: visible
                             implicitSize: 18
                         }
-
-                        IconTextButton {
-                            type: IconTextButton.Tonal
-                            icon: "my_location"
-                            text: Tr.tr("Use my location")
-                            font: Tokens.font.label.small
-                            disabled: PrayerTimes.locating
-                            onClicked: PrayerTimes.useMyLocation()
-                        }
                     }
 
                     SectionTitle {
                         text: Tr.tr("Calculation")
                     }
 
-                    SelectorRow {
-                        label: Tr.tr("Method")
-                        options: root._methodOptions()
-                        value: root.settings.method
-                        onSelected: value => PrayerTimes.setSetting("method", value)
-                    }
-
-                    SelectorRow {
-                        label: Tr.tr("Madhab (Asr)")
-                        options: root._madhabOptions()
-                        value: root.settings.madhab
-                        onSelected: value => PrayerTimes.setSetting("madhab", value)
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Tr.tr("Method: Morocco (Habous) · Madhab: Standard")
+                        font: Tokens.font.body.small
+                        color: Colours.palette.m3onSurfaceVariant
                     }
 
                     SelectorRow {

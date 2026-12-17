@@ -30,8 +30,10 @@ Singleton {
     property string _lastSavedJson: ""
     property bool _pendingCompute: false
     property var _pendingNotification: null
+    property bool _stoppingLocation: false
 
     readonly property bool enabled: settings.enabled
+    readonly property bool locationEnabled: settings.location.enabled
     readonly property bool hasLocation: Logic.hasLocation(settings)
     readonly property bool use12h: Logic.resolveUse12h(settings, Units.twelveHourClock)
 
@@ -129,6 +131,10 @@ Singleton {
     }
 
     function setSetting(path: string, value: var): void {
+        if (path === "location.enabled") {
+            setLocationEnabled(!!value);
+            return;
+        }
         const next = JSON.parse(JSON.stringify(settings));
         const parts = String(path).split(".");
         let obj = next;
@@ -158,8 +164,11 @@ Singleton {
         next.location.label = label || "";
         next.location.timezone = timezone || "";
         next.location.mode = mode || "manual";
+        next.location.enabled = mode === "auto";
         settings = Logic.normalizeSettings(next);
         saveTimer.restart();
+        if (mode !== "auto")
+            _stopLocationWatcher();
         if (!hasLocation) {
             schedule = null;
             error = "";
@@ -169,13 +178,114 @@ Singleton {
         _rescheduleNotification();
     }
 
+    function setCity(name: string): bool {
+        const city = Logic.findCity(name);
+        if (!city)
+            return false;
+        _stopLocationWatcher();
+        const next = JSON.parse(JSON.stringify(settings));
+        next.location.latitude = city.latitude;
+        next.location.longitude = city.longitude;
+        next.location.label = city.name;
+        next.location.timezone = "Africa/Casablanca";
+        next.location.mode = "manual";
+        next.location.enabled = false;
+        settings = Logic.normalizeSettings(next);
+        saveTimer.restart();
+        locationError = "";
+        locating = false;
+        computeDebounce.restart();
+        _rescheduleNotification();
+        return true;
+    }
+
+    function setLocationEnabled(enabled: bool): void {
+        const next = JSON.parse(JSON.stringify(settings));
+        next.location.enabled = !!enabled;
+        next.location.mode = enabled ? "auto" : "manual";
+        settings = Logic.normalizeSettings(next);
+        saveTimer.restart();
+        if (enabled) {
+            _startLocationWatcher();
+        } else {
+            _stopLocationWatcher();
+            locationError = "";
+            locating = false;
+        }
+    }
+
     function useMyLocation(): void {
-        if (locating || locationProc.running)
+        setLocationEnabled(true);
+    }
+
+    function _startLocationWatcher(): void {
+        if (locationProc.running)
             return;
         locating = true;
         locationError = "";
-        locationProc.command = ["python3", locationScriptPath];
+        locationProc.command = [
+            "python3", locationScriptPath,
+            "--watch",
+            "--accuracy", "8",
+            "--max-accuracy", "2000",
+            "--timeout", "12"
+        ];
         locationProc.running = true;
+    }
+
+    function _stopLocationWatcher(): void {
+        if (locationProc.running) {
+            _stoppingLocation = true;
+            locationProc.running = false;
+        }
+        locating = false;
+    }
+
+    function _onLocationLine(line: string): void {
+        const raw = String(line || "").trim();
+        if (raw.length === 0)
+            return;
+        let parsed = null;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (e) {
+            return;
+        }
+        if (!parsed || typeof parsed !== "object")
+            return;
+        if (parsed.error) {
+            locating = false;
+            if (parsed.error === "no_hardware_location")
+                locationError = Tr.tr("No hardware location available. Select a city or enable WiFi/GPS location.");
+            else if (parsed.error === "location_timeout")
+                locationError = Tr.tr("Waiting for hardware location...");
+            else
+                locationError = String(parsed.message || "").length > 0 ? String(parsed.message) : Tr.tr("Could not get location");
+            return;
+        }
+        const lat = Number(parsed.latitude);
+        const lon = Number(parsed.longitude);
+        if (!isFinite(lat) || !isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180)
+            return;
+        locationError = "";
+        locating = false;
+        const oldLat = settings.location.latitude;
+        const oldLon = settings.location.longitude;
+        const moved = oldLat === null || oldLon === null
+            || Math.abs(lat - oldLat) > 0.0005 || Math.abs(lon - oldLon) > 0.0005;
+        if (!moved)
+            return;
+        const next = JSON.parse(JSON.stringify(settings));
+        next.location.latitude = lat;
+        next.location.longitude = lon;
+        next.location.label = "";
+        next.location.timezone = "";
+        next.location.mode = "auto";
+        next.location.enabled = true;
+        settings = Logic.normalizeSettings(next);
+        saveTimer.restart();
+        computeDebounce.restart();
+        _rescheduleNotification();
     }
 
     function toggleNotifications(): void {
@@ -227,6 +337,8 @@ Singleton {
     }
 
     function _afterSettingsReady(): void {
+        if (settings.location.enabled)
+            _startLocationWatcher();
         if (hasLocation)
             _computeNow();
         else
@@ -446,27 +558,21 @@ Singleton {
 
     Process {
         id: locationProc
-        stdout: StdioCollector {
-            id: locationOut
+        stdout: SplitParser {
+            onRead: data => root._onLocationLine(data)
         }
         stderr: StdioCollector {
             id: locationErr
         }
         onExited: code => Qt.callLater(() => {
             root.locating = false;
+            if (root._stoppingLocation) {
+                root._stoppingLocation = false;
+                return;
+            }
             if (code !== 0) {
                 const msg = String(locationErr.text || "").trim();
                 root.locationError = msg.length > 0 ? msg : Tr.tr("Could not get location");
-                return;
-            }
-            try {
-                const parsed = JSON.parse(locationOut.text);
-                if (typeof parsed.latitude !== "number" || typeof parsed.longitude !== "number")
-                    throw new Error("invalid");
-                root.setLocation(parsed.latitude, parsed.longitude, "", "", "auto");
-                root.locationError = "";
-            } catch (e) {
-                root.locationError = Tr.tr("Could not read location");
             }
         })
     }

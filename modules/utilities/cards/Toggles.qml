@@ -41,6 +41,13 @@ StyledRect {
             toggles.splice(bluetoothIndex < 0 ? 0 : bluetoothIndex + 1, 0,
                 { id: "airplane", enabled: true });
         }
+
+        // Hardware location tracking toggle for prayer times.
+        if (!configured.some(item => item.id === "location")) {
+            const settingsIndex = toggles.findIndex(item => item.id === "settings");
+            toggles.splice(settingsIndex < 0 ? toggles.length : settingsIndex, 0,
+                { id: "location", enabled: true });
+        }
         return toggles;
     }
     readonly property int splitIndex: Math.ceil(quickToggles.length / 2)
@@ -132,6 +139,15 @@ StyledRect {
                             if (audio)
                                 audio.muted = !audio.muted;
                         }
+                    }
+                }
+                DelegateChoice {
+                    roleValue: "location"
+                    delegate: Toggle {
+                        icon: PrayerTimes.locationEnabled ? "location_on" : "location_off"
+                        Accessible.name: Tr.tr("Location")
+                        checked: PrayerTimes.locationEnabled
+                        onClicked: PrayerTimes.setLocationEnabled(!PrayerTimes.locationEnabled)
                     }
                 }
                 DelegateChoice {

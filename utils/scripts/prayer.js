@@ -35,13 +35,96 @@ var MADHAB_LABELS = {
     hanafi: "Hanafi"
 };
 
-var HIGH_LATITUDE_IDS = ["middle_of_night", "angle_based", "one_seventh", "none"];
+var HIGH_LATITUDE_IDS = ["none", "middle_of_night"];
 var HIGH_LATITUDE_LABELS = {
-    middle_of_night: "Middle of the Night",
-    angle_based: "Angle-Based",
-    one_seventh: "One-Seventh of the Night",
-    none: "None"
+    none: "None",
+    middle_of_night: "Middle of the Night"
 };
+
+// Coordinates are city-centre approximations; good to well under a minute
+// for prayer time calculation.
+var MOROCCAN_CITIES = [
+    { name: "Casablanca", latitude: 33.5731, longitude: -7.5898 },
+    { name: "Rabat", latitude: 34.0209, longitude: -6.8416 },
+    { name: "Fes", latitude: 34.0181, longitude: -5.0078 },
+    { name: "Marrakech", latitude: 31.6295, longitude: -7.9811 },
+    { name: "Tangier", latitude: 35.7595, longitude: -5.8340 },
+    { name: "Agadir", latitude: 30.4278, longitude: -9.5981 },
+    { name: "Meknes", latitude: 33.8935, longitude: -5.5473 },
+    { name: "Oujda", latitude: 34.6814, longitude: -1.9086 },
+    { name: "Kenitra", latitude: 34.2610, longitude: -6.5802 },
+    { name: "Tetouan", latitude: 35.5785, longitude: -5.3684 },
+    { name: "Sale", latitude: 34.0531, longitude: -6.7985 },
+    { name: "Temara", latitude: 33.9287, longitude: -6.9063 },
+    { name: "Mohammedia", latitude: 33.6861, longitude: -7.3830 },
+    { name: "El Jadida", latitude: 33.2316, longitude: -8.5007 },
+    { name: "Safi", latitude: 32.2994, longitude: -9.2372 },
+    { name: "Khouribga", latitude: 32.8811, longitude: -6.9063 },
+    { name: "Beni Mellal", latitude: 32.3373, longitude: -6.3498 },
+    { name: "Fkih Ben Salah", latitude: 32.5021, longitude: -6.6876 },
+    { name: "Al Hoceima", latitude: 35.2517, longitude: -3.9372 },
+    { name: "Imzourne", latitude: 35.1461, longitude: -3.8556 },
+    { name: "Nador", latitude: 35.1681, longitude: -2.9335 },
+    { name: "Berkane", latitude: 34.9199, longitude: -2.3199 },
+    { name: "Taza", latitude: 34.2100, longitude: -4.0100 },
+    { name: "Errachidia", latitude: 31.9314, longitude: -4.4245 },
+    { name: "Ouarzazate", latitude: 30.9335, longitude: -6.9370 },
+    { name: "Essaouira", latitude: 31.5085, longitude: -9.7595 },
+    { name: "Taroudant", latitude: 30.4703, longitude: -8.8769 },
+    { name: "Tiznit", latitude: 29.6974, longitude: -9.7312 },
+    { name: "Guelmim", latitude: 28.9869, longitude: -10.0574 },
+    { name: "Laayoune", latitude: 27.1253, longitude: -13.1625 },
+    { name: "Dakhla", latitude: 23.6848, longitude: -15.9580 },
+    { name: "Chefchaouen", latitude: 35.1688, longitude: -5.2636 },
+    { name: "Larache", latitude: 35.1932, longitude: -6.1557 },
+    { name: "Ksar El Kebir", latitude: 35.0011, longitude: -5.9006 },
+    { name: "Sidi Kacem", latitude: 34.2264, longitude: -5.7069 },
+    { name: "Sidi Slimane", latitude: 34.2646, longitude: -5.9269 },
+    { name: "Khemisset", latitude: 33.8242, longitude: -6.0658 },
+    { name: "Ifrane", latitude: 33.5264, longitude: -5.1106 },
+    { name: "Azrou", latitude: 33.4342, longitude: -5.2214 },
+    { name: "Midelt", latitude: 32.6852, longitude: -4.7449 },
+    { name: "Tinghir", latitude: 31.5147, longitude: -5.5326 },
+    { name: "Zagora", latitude: 30.3324, longitude: -5.8384 },
+    { name: "Tata", latitude: 29.7441, longitude: -7.9750 },
+    { name: "Tan-Tan", latitude: 28.4379, longitude: -11.1032 },
+    { name: "Sidi Ifni", latitude: 29.3797, longitude: -10.1731 },
+    { name: "Youssoufia", latitude: 32.2463, longitude: -8.5294 },
+    { name: "Sidi Bennour", latitude: 32.6525, longitude: -8.4276 },
+    { name: "Berrechid", latitude: 33.2655, longitude: -7.5876 },
+    { name: "Settat", latitude: 33.0010, longitude: -7.6166 },
+    { name: "Martil", latitude: 35.6166, longitude: -5.2752 },
+    { name: "Asilah", latitude: 35.4652, longitude: -6.0341 },
+    { name: "Oued Zem", latitude: 32.8627, longitude: -6.5731 },
+    { name: "Fnideq", latitude: 35.8497, longitude: -5.3573 },
+    { name: "M'diq", latitude: 35.6833, longitude: -5.3167 },
+    { name: "Taourirt", latitude: 34.4073, longitude: -2.8975 },
+    { name: "Jerada", latitude: 34.3100, longitude: -2.1600 },
+    { name: "Bouarfa", latitude: 32.5333, longitude: -1.9500 },
+    { name: "Figuig", latitude: 32.1086, longitude: -1.2269 },
+    { name: "Erfoud", latitude: 31.4353, longitude: -4.2339 },
+    { name: "Rissani", latitude: 31.2797, longitude: -4.2667 },
+    { name: "Merzouga", latitude: 31.0997, longitude: -4.0113 },
+    { name: "Azilal", latitude: 31.9610, longitude: -6.5713 },
+    { name: "Ben Guerir", latitude: 32.2359, longitude: -7.9537 },
+    { name: "El Kelaa des Sraghna", latitude: 32.0522, longitude: -7.4070 }
+];
+
+function searchCities(query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q)
+        return MOROCCAN_CITIES.slice();
+    return MOROCCAN_CITIES.filter(city => city.name.toLowerCase().indexOf(q) >= 0);
+}
+
+function findCity(name) {
+    const q = String(name || "").trim().toLowerCase();
+    for (const city of MOROCCAN_CITIES) {
+        if (city.name.toLowerCase() === q)
+            return city;
+    }
+    return null;
+}
 
 var TIME_FORMAT_IDS = ["system", "12", "24"];
 var TIME_FORMAT_LABELS = {
@@ -57,15 +140,16 @@ function defaultSettings() {
         version: 1,
         enabled: true,
         location: {
+            enabled: false,
             mode: "manual",
             latitude: null,
             longitude: null,
             label: "",
             timezone: ""
         },
-        method: "mwl",
+        method: "morocco",
         madhab: "standard",
-        high_latitude_rule: "middle_of_night",
+        high_latitude_rule: "none",
         adjustments: {
             fajr: 0,
             sunrise: 0,
@@ -166,15 +250,16 @@ function normalizeSettings(raw) {
         version: 1,
         enabled: _bool(src.enabled, defaults.enabled),
         location: {
+            enabled: _bool(location.enabled, false),
             mode: _inList(location.mode, ["manual", "auto"], "manual"),
             latitude: latitude,
             longitude: longitude,
             label: _string(location.label, "").slice(0, 80),
             timezone: _string(location.timezone, "").trim().slice(0, 80)
         },
-        method: _inList(_string(src.method, "mwl"), METHOD_IDS, "mwl"),
-        madhab: _inList(_string(src.madhab, "standard"), MADHAB_IDS, "standard"),
-        high_latitude_rule: _inList(_string(src.high_latitude_rule, "middle_of_night"), HIGH_LATITUDE_IDS, "middle_of_night"),
+        method: "morocco",
+        madhab: "standard",
+        high_latitude_rule: _inList(_string(src.high_latitude_rule, "none"), HIGH_LATITUDE_IDS, "none"),
         adjustments: {},
         iqamah: {
             enabled: _bool(iqamah.enabled, defaults.iqamah.enabled),
@@ -545,7 +630,7 @@ function hijriText(day, settings, arabic) {
 }
 
 function methodLabel(id) {
-    return METHOD_LABELS[id] || METHOD_LABELS.mwl;
+    return METHOD_LABELS[id] || METHOD_LABELS.morocco;
 }
 
 function prayerLabel(key) {

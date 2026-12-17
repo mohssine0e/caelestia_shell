@@ -60,9 +60,9 @@ TestCase {
     function test_defaultSettingsShape() {
         const s = Logic.defaultSettings();
         compare(s.enabled, true);
-        compare(s.method, "mwl");
+        compare(s.method, "morocco");
         compare(s.madhab, "standard");
-        compare(s.high_latitude_rule, "middle_of_night");
+        compare(s.high_latitude_rule, "none");
         compare(s.iqamah.enabled, false);
         compare(s.iqamah.jumuah, 15);
         compare(s.display.show_hijri, true);
@@ -87,9 +87,9 @@ TestCase {
         compare(s.location.latitude, null);
         compare(s.location.longitude, null);
         compare(s.location.label, "");
-        compare(s.method, "mwl");
+        compare(s.method, "morocco");
         compare(s.madhab, "standard");
-        compare(s.high_latitude_rule, "middle_of_night");
+        compare(s.high_latitude_rule, "none");
         compare(s.adjustments.fajr, 60);
         compare(s.adjustments.asr, -60);
         compare(s.adjustments.bogus, undefined);
@@ -117,7 +117,7 @@ TestCase {
         compare(s.location.latitude, 33.5);
         compare(s.location.longitude, -7.5);
         compare(s.method, "morocco");
-        compare(s.madhab, "hanafi");
+        compare(s.madhab, "standard");
         compare(s.adjustments.fajr, 2);
         compare(s.notifications.pre_minutes, 10);
         compare(s.notifications.skipped_prayer_key, "2026-12-17:asr");
@@ -268,6 +268,23 @@ TestCase {
         compare(afterSkip.event.key, "asr");
         const disabled = Logic.normalizeSettings({ notifications: { enabled: false } });
         compare(Logic.nextNotification(base, disabled, now), null);
+    }
+
+    function test_locationEnabledAndCitySearch() {
+        const defaults = Logic.defaultSettings();
+        compare(defaults.location.enabled, false);
+        const on = Logic.normalizeSettings({ location: { enabled: true, mode: "auto" } });
+        compare(on.location.enabled, true);
+        compare(on.location.mode, "auto");
+        const fes = Logic.findCity("Fes");
+        verify(fes !== null);
+        compare(fes.latitude, 34.0181);
+        compare(Logic.findCity("Imzourne").longitude, -3.8556);
+        const matches = Logic.searchCities("beni");
+        verify(matches.length >= 1);
+        compare(matches[0].name, "Beni Mellal");
+        verify(Logic.searchCities("").length >= 40);
+        compare(Logic.searchCities("zzz").length, 0);
     }
 
     function test_hijriAndLabels() {
