@@ -601,6 +601,7 @@ def compute_schedule(
 
     return {
         "version": 1,
+        "today": datetime.now(tz).date().isoformat(),
         "timezone": str(tz),
         "method": method,
         "madhab": madhab_norm,
@@ -625,6 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--adjust", default=None, help="JSON object of per-prayer minute adjustments")
     parser.add_argument("--days", type=int, default=2)
     parser.add_argument("--date", default=None, help="YYYY-MM-DD start date (default: today in --tz)")
+    parser.add_argument("--start-offset", type=int, default=0, help="Days relative to today when --date is omitted")
     parser.add_argument("--hijri-adjust", type=int, default=0)
     parser.add_argument("--fajr-angle", type=float, default=None)
     parser.add_argument("--isha-angle", type=float, default=None)
@@ -643,6 +645,9 @@ def main(argv: list[str] | None = None) -> int:
                 start_date = Date.fromisoformat(args.date)
             except ValueError:
                 raise ValueError(f"invalid date: {args.date}")
+        elif args.start_offset:
+            tz = resolve_timezone(args.tz)
+            start_date = datetime.now(tz).date() + timedelta(days=args.start_offset)
         overrides = {}
         if args.fajr_angle is not None:
             overrides["fajr"] = args.fajr_angle

@@ -327,6 +327,20 @@ class ValidationAndCliTests(unittest.TestCase):
             self.assertIn("iso", day["times"][key])
             self.assertIn("status", day["times"][key])
 
+    def test_cli_start_offset(self):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--lat", "30.0444", "--lon", "31.2357",
+             "--tz", "Africa/Cairo", "--method", "egypt", "--days", "3",
+             "--start-offset", "-1"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertIn("today", data)
+        dates = [d["date"] for d in data["days"]]
+        self.assertEqual(len(dates), 3)
+        self.assertEqual(dates[1], data["today"])
+
     def test_cli_error_exit_code(self):
         proc = subprocess.run(
             [sys.executable, str(SCRIPT), "--lat", "95", "--lon", "0", "--tz", "UTC"],
