@@ -472,6 +472,30 @@ function formatSignedCountdown(remainingMs, showSeconds) {
     return sign + formatCountdown(Math.abs(remainingMs), showSeconds);
 }
 
+function countdownParts(remainingMs, showSeconds) {
+    const showSec = showSeconds !== false;
+    if (!isFinite(remainingMs))
+        return { sign: "", hours: "--", minutes: "--", seconds: showSec ? "--" : "", showSeconds: showSec };
+    const abs = Math.abs(remainingMs);
+    const totalSeconds = Math.floor(abs / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const pad = n => (n < 10 ? "0" : "") + n;
+    const sign = remainingMs > 0 ? "-" : remainingMs < 0 ? "+" : "";
+    return {
+        sign: sign,
+        hours: pad(hours),
+        minutes: pad(minutes),
+        seconds: showSec ? pad(seconds) : "",
+        showSeconds: showSec
+    };
+}
+
+function countdownUrgent(remainingMs) {
+    return isFinite(remainingMs) && Math.abs(remainingMs) <= 15 * 60 * 1000;
+}
+
 function skipKey(event) {
     if (!event)
         return "";

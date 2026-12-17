@@ -230,6 +230,23 @@ TestCase {
         compare(Logic.formatSignedCountdown(65000, false), "-00:01");
         compare(Logic.formatSignedCountdown(-5000, true), "+00:00:05");
         compare(Logic.formatSignedCountdown(0, true), "00:00:00");
+        const parts = Logic.countdownParts(2 * 3600000 + 14 * 60000 + 37000, true);
+        compare(parts.sign, "-");
+        compare(parts.hours, "02");
+        compare(parts.minutes, "14");
+        compare(parts.seconds, "37");
+        compare(parts.showSeconds, true);
+        const noSeconds = Logic.countdownParts(-65000, false);
+        compare(noSeconds.sign, "+");
+        compare(noSeconds.hours, "00");
+        compare(noSeconds.minutes, "01");
+        compare(noSeconds.seconds, "");
+        compare(noSeconds.showSeconds, false);
+        compare(Logic.countdownUrgent(15 * 60 * 1000), true);
+        compare(Logic.countdownUrgent(-15 * 60 * 1000), true);
+        compare(Logic.countdownUrgent(15 * 60 * 1000 + 1), false);
+        compare(Logic.countdownUrgent(0), true);
+        compare(Logic.countdownUrgent(NaN), false);
     }
 
     function test_addMinutesAcrossHourAndDay() {

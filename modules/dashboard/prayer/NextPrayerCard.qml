@@ -10,6 +10,10 @@ import "../../../utils/scripts/prayer.js" as Logic
 StyledRect {
     id: root
 
+    readonly property color countdownColour: PrayerTimes.countdownUrgent
+        ? Colours.palette.m3error
+        : Colours.palette.m3onSurface
+
     color: Colours.tPalette.m3surfaceContainer
     radius: Tokens.rounding.largeIncreased
     border.width: 1
@@ -80,11 +84,48 @@ StyledRect {
             }
         }
 
-        StyledText {
+        RowLayout {
             Layout.topMargin: Tokens.spacing.medium
-            text: PrayerTimes.countdownText
-            font: Tokens.font.mono.builders.large.scale(1.9).weight(Font.DemiBold).build()
-            color: Colours.palette.m3onSurface
+            spacing: 0
+
+            StyledText {
+                Layout.alignment: Qt.AlignBaseline
+                text: PrayerTimes.countdownParts.sign + PrayerTimes.countdownParts.hours
+                font: Tokens.font.mono.builders.large.scale(1.9).weight(Font.DemiBold).build()
+                color: root.countdownColour
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignBaseline
+                text: ":"
+                font: Tokens.font.mono.builders.large.scale(1.45).weight(Font.DemiBold).build()
+                color: root.countdownColour
+                opacity: 0.8
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignBaseline
+                text: PrayerTimes.countdownParts.minutes
+                font: Tokens.font.mono.builders.large.scale(1.55).weight(Font.DemiBold).build()
+                color: root.countdownColour
+            }
+
+            StyledText {
+                visible: PrayerTimes.countdownParts.showSeconds
+                Layout.alignment: Qt.AlignBaseline
+                text: ":"
+                font: Tokens.font.mono.builders.large.scale(1.2).weight(Font.DemiBold).build()
+                color: root.countdownColour
+                opacity: 0.8
+            }
+
+            StyledText {
+                visible: PrayerTimes.countdownParts.showSeconds
+                Layout.alignment: Qt.AlignBaseline
+                text: PrayerTimes.countdownParts.seconds
+                font: Tokens.font.mono.builders.large.scale(1.25).weight(Font.DemiBold).build()
+                color: root.countdownColour
+            }
         }
 
         Item {

@@ -47,8 +47,11 @@ Singleton {
     readonly property string nextTimeText: nextPrayer ? Logic.formatTimeFromIso(nextPrayer.iso, use12h) : "--:--"
     readonly property string previousKey: previousEvent ? previousEvent.key : ""
     readonly property string previousTimeText: previousEvent ? Logic.formatTimeFromIso(previousEvent.iso, use12h) : ""
+    readonly property double countdownRemainingMs: nextPrayer ? nextPrayer.epoch_ms - nowMs : NaN
+    readonly property bool countdownUrgent: nextPrayer !== null && Logic.countdownUrgent(countdownRemainingMs)
+    readonly property var countdownParts: Logic.countdownParts(countdownRemainingMs, settings.display.show_seconds)
     readonly property string countdownText: nextPrayer
-        ? Logic.formatSignedCountdown(nextPrayer.epoch_ms - nowMs, settings.display.show_seconds)
+        ? Logic.formatSignedCountdown(countdownRemainingMs, settings.display.show_seconds)
         : (settings.display.show_seconds === false ? "--:--" : "--:--:--")
 
     readonly property string dateText: {
