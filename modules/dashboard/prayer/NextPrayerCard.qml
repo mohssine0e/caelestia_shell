@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
+import qs.components.controls
 import qs.services
 import qs.utils
 import "../../../utils/scripts/prayer.js" as Logic
@@ -23,6 +24,53 @@ StyledRect {
         anchors.fill: parent
         anchors.margins: Tokens.padding.extraLarge
         spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Tokens.spacing.small
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                text: PrayerTimes.dateText
+                font: Tokens.font.body.small
+                color: Colours.palette.m3onSurfaceVariant
+            }
+
+            StyledText {
+                visible: PrayerTimes.hijriText.length > 0
+                text: "·"
+                font: Tokens.font.body.small
+                color: Colours.palette.m3onSurfaceVariant
+                opacity: 0.7
+            }
+
+            StyledText {
+                visible: PrayerTimes.hijriText.length > 0
+                text: PrayerTimes.hijriText
+                font: Tokens.font.body.small
+                color: Colours.palette.m3primary
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            StyledText {
+                visible: PrayerTimes.stale
+                Layout.maximumWidth: 220
+                text: PrayerTimes.error
+                font: Tokens.font.label.small
+                color: Colours.palette.m3error
+                elide: Text.ElideRight
+            }
+
+            IconButton {
+                visible: PrayerTimes.stale
+                type: IconButton.Text
+                icon: "refresh"
+                onClicked: PrayerTimes.refresh()
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true

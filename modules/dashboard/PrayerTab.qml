@@ -52,51 +52,6 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: Tokens.spacing.small
-
-            StyledText {
-                text: PrayerTimes.dateText
-                font: Tokens.font.body.small
-                color: Colours.palette.m3onSurface
-            }
-
-            StyledText {
-                visible: PrayerTimes.hijriText.length > 0
-                text: "·"
-                font: Tokens.font.body.small
-                color: Colours.palette.m3onSurfaceVariant
-            }
-
-            StyledText {
-                visible: PrayerTimes.hijriText.length > 0
-                text: PrayerTimes.hijriText
-                font: Tokens.font.body.small
-                color: Colours.palette.m3primary
-            }
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            StyledText {
-                visible: PrayerTimes.stale
-                Layout.maximumWidth: 320
-                text: PrayerTimes.error
-                font: Tokens.font.label.small
-                color: Colours.palette.m3error
-                elide: Text.ElideRight
-            }
-
-            IconButton {
-                visible: PrayerTimes.stale
-                type: IconButton.Text
-                icon: "refresh"
-                onClicked: PrayerTimes.refresh()
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Tokens.spacing.medium
 
