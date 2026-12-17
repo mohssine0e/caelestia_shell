@@ -6,6 +6,7 @@ import qs.components
 import qs.components.controls
 import qs.services
 import qs.modules.dashboard.prayer
+import "../../utils/scripts/prayer.js" as CityLogic
 
 Item {
     id: root
@@ -13,33 +14,26 @@ Item {
     implicitWidth: 960
     implicitHeight: 340
 
-    property bool settingsOpen: false
-
-    readonly property bool showMain: !settingsOpen && PrayerTimes.settingsLoaded
+    readonly property bool showMain: PrayerTimes.settingsLoaded
         && PrayerTimes.hasLocation && PrayerTimes.schedule !== null
-    readonly property bool showEmpty: !settingsOpen && PrayerTimes.settingsLoaded
+    readonly property bool showEmpty: PrayerTimes.settingsLoaded
         && !PrayerTimes.hasLocation
-    readonly property bool showError: !settingsOpen && PrayerTimes.settingsLoaded
+    readonly property bool showError: PrayerTimes.settingsLoaded
         && PrayerTimes.hasLocation && PrayerTimes.schedule === null
         && !PrayerTimes.computing && PrayerTimes.error.length > 0
-    readonly property bool showLoading: !settingsOpen && !showMain && !showEmpty && !showError
+    readonly property bool showLoading: !showMain && !showEmpty && !showError
+
+    property string emptyQuery: ""
+    readonly property var emptyResults: CityLogic.searchCities(emptyQuery)
+
+    function selectFromQuery(q: string): void {
+        const matches = CityLogic.searchCities(q);
+        if (matches.length > 0)
+            PrayerTimes.setCity(matches[0].name);
+    }
 
     Component.onCompleted: PrayerTimes.setTickActive(true)
     Component.onDestruction: PrayerTimes.setTickActive(false)
-
-    Loader {
-        anchors.fill: parent
-        active: root.settingsOpen
-        sourceComponent: settingsComponent
-    }
-
-    Component {
-        id: settingsComponent
-
-        PrayerSettings {
-            onCloseRequested: root.settingsOpen = false
-        }
-    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -64,20 +58,50 @@ Item {
             PrayerListCard {
                 Layout.preferredWidth: 360
                 Layout.fillHeight: true
-                onSettingsRequested: root.settingsOpen = true
             }
         }
     }
 
-    PrayerEmptyState {
+    StyledRect {
         anchors.fill: parent
         visible: root.showEmpty
-        icon: "location_on"
-        title: Tr.tr("Prayer times")
-        message: Tr.tr("Choose your city to see prayer times.")
-        primaryText: Tr.tr("Choose city")
-        primaryIcon: "location_on"
-        onPrimaryClicked: root.settingsOpen = true
+
+        color: Colours.tPalette.m3surfaceContainer
+        radius: Tokens.rounding.largeIncreased
+        border.width: 1
+        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: Tokens.spacing.medium
+
+            MaterialIcon {
+                Layout.alignment: Qt.AlignHCenter
+                text: "location_on"
+                color: Colours.palette.m3onSurfaceVariant
+                fontStyle: Tokens.font.icon.builders.extraLarge.weight(Font.DemiBold).build()
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignHCenter
+                text: Tr.tr("Choose your city")
+                font: Tokens.font.title.medium
+            }
+
+            CitySearch {
+                Layout.preferredWidth: 320
+                onQueryEdited: q => root.emptyQuery = q
+                onAccepted: q => root.selectFromQuery(q)
+            }
+
+            CityResultsList {
+                Layout.preferredWidth: 320
+                visible: root.emptyResults.length > 0
+                results: root.emptyResults
+                selectedName: ""
+                onSelected: name => PrayerTimes.setCity(name)
+            }
+        }
     }
 
     PrayerEmptyState {
@@ -87,9 +111,7 @@ Item {
         title: Tr.tr("Couldn't calculate prayer times")
         message: PrayerTimes.error
         primaryText: Tr.tr("Retry")
-        secondaryText: Tr.tr("Settings")
         onPrimaryClicked: PrayerTimes.refresh()
-        onSecondaryClicked: root.settingsOpen = true
     }
 
     Item {

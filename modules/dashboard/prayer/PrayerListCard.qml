@@ -7,6 +7,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import "../../../utils/scripts/prayer.js" as Logic
 
 Item {
     id: root
@@ -14,6 +15,11 @@ Item {
     signal settingsRequested
 
     property bool menuOpen: false
+    property bool searchOpen: false
+    property string query: ""
+
+    readonly property var cityResults: Logic.searchCities(query)
+    readonly property int visibleResults: Math.min(cityResults.length, 6)
 
     StyledRect {
         id: card
@@ -57,11 +63,33 @@ Item {
                 spacing: Tokens.spacing.small
 
                 IconTextButton {
+                    visible: !root.searchOpen
                     type: IconTextButton.Tonal
                     icon: "location_on"
                     text: PrayerTimes.locationLabel
                     font: Tokens.font.label.medium
-                    onClicked: root.settingsRequested()
+                    onClicked: {
+                        root.query = "";
+                        root.searchOpen = true;
+                    }
+                }
+
+                CitySearch {
+                    visible: root.searchOpen
+                    Layout.fillWidth: true
+                    onQueryEdited: q => root.query = q
+                    onAccepted: q => {
+                        const matches = Logic.searchCities(q);
+                        if (matches.length > 0) {
+                            PrayerTimes.setCity(matches[0].name);
+                            root.searchOpen = false;
+                            root.query = "";
+                        }
+                    }
+                    onCancelled: {
+                        root.searchOpen = false;
+                        root.query = "";
+                    }
                 }
 
                 Item {
@@ -74,13 +102,38 @@ Item {
                     icon: "notifications"
                     onClicked: root.menuOpen = !root.menuOpen
                 }
+            }
+        }
+    }
 
-                IconButton {
-                    id: gearButton
-                    type: IconButton.Tonal
-                    icon: "settings"
-                    onClicked: root.settingsRequested()
-                }
+    StyledRect {
+        id: cityMenu
+
+        visible: root.searchOpen && root.cityResults.length > 0
+        z: 20
+
+        anchors.right: parent.right
+        anchors.left: parent.left
+        anchors.leftMargin: Tokens.padding.largeIncreased
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 62
+
+        implicitHeight: root.visibleResults * 32 + Tokens.spacing.extraSmall * 2
+
+        color: Colours.layer(Colours.palette.m3surfaceContainerHigh, 1)
+        radius: Tokens.rounding.medium
+        border.width: 1
+        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+
+        CityResultsList {
+            anchors.fill: parent
+            anchors.margins: Tokens.spacing.extraSmall
+            results: root.cityResults
+            selectedName: ""
+            onSelected: name => {
+                PrayerTimes.setCity(name);
+                root.searchOpen = false;
+                root.query = "";
             }
         }
     }

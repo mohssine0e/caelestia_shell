@@ -240,7 +240,7 @@ Item {
                     icon: "keyboard_double_arrow_left"
                     implicitWidth: 24
                     implicitHeight: 26
-                    visible: root.isUnderflow
+                    visible: root.isUnderflow || root.isPositiveOverflow
                     onClicked: {
                         const target = Math.round((LyricsSource.offset - root.coarseStep) * 20) / 20;
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
@@ -370,7 +370,7 @@ Item {
                     icon: "keyboard_double_arrow_right"
                     implicitWidth: 24
                     implicitHeight: 26
-                    visible: root.isPositiveOverflow
+                    visible: root.isPositiveOverflow || root.isUnderflow
                     onClicked: {
                         const target = Math.round((LyricsSource.offset + root.coarseStep) * 20) / 20;
                         LyricsSource.nudgeOffset(target - LyricsSource.offset);
