@@ -19,7 +19,7 @@ Item {
     property string query: ""
 
     readonly property var cityResults: Logic.searchCities(query)
-    readonly property int visibleResults: Math.min(cityResults.length, 6)
+    readonly property int visibleResults: Math.min(cityResults.length, 3)
 
     StyledRect {
         id: card

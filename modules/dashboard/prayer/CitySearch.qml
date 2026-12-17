@@ -16,7 +16,7 @@ Item {
     signal accepted(string query)
     signal cancelled
 
-    implicitHeight: 34
+    implicitHeight: 40
 
     StyledTextField {
         id: field

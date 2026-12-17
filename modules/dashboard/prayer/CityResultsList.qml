@@ -6,13 +6,14 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.services
 
 Item {
     id: root
 
     property var results: []
     property string selectedName: ""
-    property int maxRows: 6
+    property int maxRows: 3
 
     signal selected(string name)
 
