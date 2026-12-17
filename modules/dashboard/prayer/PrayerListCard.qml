@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -79,6 +78,13 @@ Item {
                     id: citySearch
                     visible: root.searchOpen
                     Layout.fillWidth: true
+                    results: root.cityResults
+                    selectedName: PrayerTimes.locationLabel
+                    onSelected: name => {
+                        PrayerTimes.setCity(name);
+                        root.searchOpen = false;
+                        root.query = "";
+                    }
                     onQueryEdited: q => root.query = q
                     onAccepted: q => {
                         const matches = Logic.searchCities(q);
@@ -105,58 +111,6 @@ Item {
                     icon: "notifications"
                     onClicked: root.menuOpen = !root.menuOpen
                 }
-            }
-        }
-    }
-
-    StyledRect {
-        id: cityMenu
-
-        readonly property point inputPos: citySearch.mapToItem(root, 0, 0)
-        readonly property color menuColor: Colours.layer(Colours.palette.m3surfaceContainerHigh, 1)
-        readonly property color menuBorder: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
-
-        visible: root.searchOpen && root.cityResults.length > 0
-        z: 20
-
-        x: inputPos.x
-        y: inputPos.y - implicitHeight - 7
-        width: citySearch.width
-        implicitHeight: root.visibleResults * 32 + Tokens.spacing.extraSmall * 2
-
-        color: menuColor
-        radius: Tokens.rounding.medium
-        border.width: 1
-        border.color: menuBorder
-
-        CityResultsList {
-            anchors.fill: parent
-            anchors.margins: Tokens.spacing.extraSmall
-            results: root.cityResults
-            selectedName: ""
-            onSelected: name => {
-                PrayerTimes.setCity(name);
-                root.searchOpen = false;
-                root.query = "";
-            }
-        }
-
-        Shape {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: -5
-            width: 12
-            height: 6
-
-            ShapePath {
-                strokeColor: cityMenu.menuBorder
-                strokeWidth: 1
-                fillColor: cityMenu.menuColor
-                startX: 0
-                startY: 0
-                PathLine { x: 6; y: 6 }
-                PathLine { x: 12; y: 0 }
-                PathLine { x: 0; y: 0 }
             }
         }
     }
