@@ -63,7 +63,7 @@ TestCase {
         compare(s.method, "mwl");
         compare(s.madhab, "standard");
         compare(s.high_latitude_rule, "middle_of_night");
-        compare(s.iqamah.enabled, true);
+        compare(s.iqamah.enabled, false);
         compare(s.iqamah.jumuah, 15);
         compare(s.display.show_hijri, true);
         compare(s.notifications.enabled, false);
@@ -157,7 +157,7 @@ TestCase {
     }
 
     function test_rowsAndIqamah() {
-        const s = Logic.normalizeSettings({});
+        const s = Logic.normalizeSettings({ iqamah: { enabled: true } });
         const schedule = _schedule();
         const now = _epoch("2026-12-17T10:00:00+00:00");
         const next = Logic.findNextPrayer(schedule, s, now);
@@ -166,7 +166,7 @@ TestCase {
         compare(rows[0].key, "fajr");
         compare(rows[0].passed, true);
         compare(rows[1].key, "sunrise");
-        compare(rows[1].badge, "INFO");
+        compare(rows[1].badge, "");
         compare(rows[2].key, "dhuhr");
         compare(rows[2].timeText, "12:48");
         compare(rows[2].isNext, true);
@@ -189,7 +189,7 @@ TestCase {
     }
 
     function test_fridayJumuahReplacesDhuhr() {
-        const s = Logic.normalizeSettings({});
+        const s = Logic.normalizeSettings({ iqamah: { enabled: true } });
         const schedule = _schedule();
         const now = _epoch("2026-12-18T09:00:00+00:00");
         const next = Logic.findNextPrayer(schedule, s, now);
@@ -210,7 +210,7 @@ TestCase {
     }
 
     function test_jumuahOffset() {
-        const s = Logic.normalizeSettings({ jumuah: { offset_minutes: -10 }, iqamah: { jumuah: 20 } });
+        const s = Logic.normalizeSettings({ jumuah: { offset_minutes: -10 }, iqamah: { enabled: true, jumuah: 20 } });
         const schedule = _schedule();
         const now = _epoch("2026-12-18T09:00:00+00:00");
         const next = Logic.findNextPrayer(schedule, s, now);

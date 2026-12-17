@@ -79,9 +79,7 @@ Item {
                 IconButton {
                     id: bellButton
                     type: IconButton.Tonal
-                    icon: !PrayerTimes.notificationsEnabled || PrayerTimes.nextMuted
-                        ? "notifications_off"
-                        : "notifications_active"
+                    icon: "notifications"
                     onClicked: root.menuOpen = !root.menuOpen
                 }
 

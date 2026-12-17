@@ -75,7 +75,7 @@ function defaultSettings() {
             isha: 0
         },
         iqamah: {
-            enabled: true,
+            enabled: false,
             fajr: 15,
             dhuhr: 10,
             asr: 10,
@@ -424,7 +424,7 @@ function buildRows(day, settings, nextPrayer, nowMs, use12h) {
             isNext: !!(nextPrayer && nextPrayer.key === key && nextPrayer.date === day.date),
             isSunrise: key === "sunrise",
             isJumuah: key === "jumuah",
-            badge: key === "sunrise" ? "INFO" : (key === "jumuah" ? "FRIDAY" : ""),
+            badge: key === "jumuah" ? "FRIDAY" : "",
             iqamahText: ""
         };
         Object.assign(row, extra || {});

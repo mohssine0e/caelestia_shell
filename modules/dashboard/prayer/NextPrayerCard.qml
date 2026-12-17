@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
-import qs.components.controls
 import qs.services
 import qs.utils
 import "../../../utils/scripts/prayer.js" as Logic
@@ -19,20 +18,32 @@ StyledRect {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Tokens.padding.extraLarge
-        spacing: Tokens.spacing.small
-
-        StyledText {
-            text: Tr.tr("Next prayer")
-            font: Tokens.font.label.builders.small.capitalisation(Font.AllUppercase).letterSpacing(1.2).build()
-            color: Colours.palette.m3onSurfaceVariant
-            opacity: 0.85
-        }
+        spacing: 0
 
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
 
             StyledText {
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 5
+                text: Tr.tr("Next prayer")
+                font: Tokens.font.label.builders.small.capitalisation(Font.AllUppercase).letterSpacing(1.2).build()
+                color: Colours.palette.m3onSurfaceVariant
+                opacity: 0.85
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 5
+                text: "·"
+                font: Tokens.font.body.medium
+                color: Colours.palette.m3onSurfaceVariant
+                opacity: 0.7
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignBottom
                 text: PrayerTimes.nextKey.length > 0 ? Tr.tr(Logic.prayerLabel(PrayerTimes.nextKey)) : "—"
                 font: Tokens.font.headline.large
                 color: Colours.palette.m3onSurface
@@ -41,9 +52,17 @@ StyledRect {
             StyledText {
                 visible: PrayerTimes.nextKey === "jumuah"
                 Layout.alignment: Qt.AlignBottom
-                Layout.bottomMargin: 4
+                Layout.bottomMargin: 5
                 text: Tr.tr("replaces Dhuhr")
                 font: Tokens.font.body.small
+                color: Colours.palette.m3onSurfaceVariant
+            }
+
+            StyledText {
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 5
+                text: PrayerTimes.nextTimeText
+                font: Tokens.font.body.medium
                 color: Colours.palette.m3onSurfaceVariant
             }
 
@@ -53,7 +72,8 @@ StyledRect {
 
             StyledText {
                 visible: PrayerTimes.nextMuted
-                Layout.alignment: Qt.AlignVCenter
+                Layout.alignment: Qt.AlignBottom
+                Layout.bottomMargin: 5
                 text: Tr.tr("Muted")
                 font: Tokens.font.label.small
                 color: Colours.palette.m3onSurfaceVariant
@@ -61,47 +81,45 @@ StyledRect {
         }
 
         StyledText {
-            Layout.topMargin: Tokens.spacing.extraSmall
+            Layout.topMargin: Tokens.spacing.medium
             text: PrayerTimes.countdownText
             font: Tokens.font.mono.builders.large.scale(1.9).weight(Font.DemiBold).build()
             color: Colours.palette.m3onSurface
-        }
-
-        RowLayout {
-            spacing: Tokens.spacing.extraSmall
-
-            StyledText {
-                text: Tr.tr("at")
-                font: Tokens.font.body.medium
-                color: Colours.palette.m3onSurfaceVariant
-            }
-
-            StyledText {
-                text: PrayerTimes.nextTimeText
-                font: Tokens.font.body.builders.medium.weight(Font.DemiBold).build()
-                color: Colours.palette.m3onSurface
-            }
         }
 
         Item {
             Layout.fillHeight: true
         }
 
-        StyledRect {
+        Item {
             Layout.fillWidth: true
-            implicitHeight: 5
-            radius: Tokens.rounding.full
-            color: Qt.alpha(Colours.palette.m3outlineVariant, 0.35)
+            implicitHeight: 14
 
             StyledRect {
-                height: parent.height
-                width: Math.max(height, parent.width * PrayerTimes.progress)
-                radius: parent.radius
-                color: Colours.palette.m3primary
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                implicitHeight: 4
+                radius: Tokens.rounding.full
+                color: Qt.alpha(Colours.palette.m3outlineVariant, 0.35)
+            }
 
-                Behavior on width {
-                    Anim {}
-                }
+            StyledRect {
+                visible: PrayerTimes.progress > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width * PrayerTimes.progress
+                implicitHeight: 4
+                radius: Tokens.rounding.full
+                color: Colours.palette.m3primary
+            }
+
+            StyledRect {
+                visible: PrayerTimes.progress > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: 12
+                height: 12
+                radius: Tokens.rounding.full
+                color: Colours.palette.m3primary
+                x: Math.max(0, Math.min(parent.width - width, parent.width * PrayerTimes.progress - width / 2))
             }
         }
 
@@ -142,7 +160,7 @@ StyledRect {
         StyledText {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.small
-            text: `${PrayerTimes.locationLabel} · ${PrayerTimes.methodLabel}`
+            text: PrayerTimes.footerText
             font: Tokens.font.body.small
             color: Colours.palette.m3onSurfaceVariant
             elide: Text.ElideRight

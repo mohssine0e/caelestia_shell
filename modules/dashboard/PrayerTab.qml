@@ -43,6 +43,10 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
+        anchors.leftMargin: Tokens.padding.medium
+        anchors.rightMargin: Tokens.padding.medium
+        anchors.topMargin: Tokens.padding.small
+        anchors.bottomMargin: Tokens.padding.small
         visible: root.showMain
         spacing: Tokens.spacing.medium
 
@@ -52,21 +56,21 @@ Item {
 
             StyledText {
                 text: PrayerTimes.dateText
-                font: Tokens.font.body.medium
+                font: Tokens.font.body.small
                 color: Colours.palette.m3onSurface
             }
 
             StyledText {
                 visible: PrayerTimes.hijriText.length > 0
                 text: "·"
-                font: Tokens.font.body.medium
+                font: Tokens.font.body.small
                 color: Colours.palette.m3onSurfaceVariant
             }
 
             StyledText {
                 visible: PrayerTimes.hijriText.length > 0
                 text: PrayerTimes.hijriText
-                font: Tokens.font.body.medium
+                font: Tokens.font.body.small
                 color: Colours.palette.m3primary
             }
 

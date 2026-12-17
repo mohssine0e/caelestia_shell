@@ -66,14 +66,33 @@ Singleton {
         ? Logic.hijriText(todayDay, settings, isArabicLocale)
         : ""
 
+    readonly property string coordinatesText: hasLocation
+        ? `${Number(settings.location.latitude).toFixed(2)}, ${Number(settings.location.longitude).toFixed(2)}`
+        : ""
+    readonly property string timezoneCity: {
+        const tz = (schedule && schedule.timezone) || settings.location.timezone || "";
+        const parts = String(tz).split("/");
+        return parts.length > 0 ? parts[parts.length - 1].replace(/_/g, " ") : "";
+    }
     readonly property string locationLabel: {
         if (settings.location.label && settings.location.label.length > 0)
             return settings.location.label;
+        if (timezoneCity.length > 0)
+            return timezoneCity;
         if (hasLocation)
-            return `${Number(settings.location.latitude).toFixed(2)}, ${Number(settings.location.longitude).toFixed(2)}`;
+            return coordinatesText;
         return Tr.tr("No location");
     }
     readonly property string methodLabel: Tr.tr(Logic.methodLabel(settings.method))
+    readonly property string footerText: {
+        const parts = [];
+        if (coordinatesText.length > 0)
+            parts.push(coordinatesText);
+        if (locationLabel.length > 0 && locationLabel !== coordinatesText)
+            parts.push(locationLabel);
+        parts.push(methodLabel);
+        return parts.join(" · ");
+    }
     readonly property bool nextMuted: Logic.isSkipped(settings, nextPrayer)
     readonly property bool notificationsEnabled: settings.notifications.enabled
     readonly property bool stale: schedule !== null && error.length > 0
