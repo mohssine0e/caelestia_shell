@@ -226,6 +226,10 @@ TestCase {
         compare(Logic.formatCountdown(2 * 3600000 + 14 * 60000 + 37000, false), "02:14");
         compare(Logic.formatCountdown(-5, true), "00:00:00");
         compare(Logic.formatCountdown(0, true), "00:00:00");
+        compare(Logic.formatSignedCountdown(2 * 3600000 + 14 * 60000 + 37000, true), "-02:14:37");
+        compare(Logic.formatSignedCountdown(65000, false), "-00:01");
+        compare(Logic.formatSignedCountdown(-5000, true), "+00:00:05");
+        compare(Logic.formatSignedCountdown(0, true), "00:00:00");
     }
 
     function test_addMinutesAcrossHourAndDay() {

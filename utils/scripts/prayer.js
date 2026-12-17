@@ -463,6 +463,15 @@ function formatCountdown(ms, showSeconds) {
     return pad(hours) + ":" + pad(minutes) + ":" + pad(seconds);
 }
 
+function formatSignedCountdown(remainingMs, showSeconds) {
+    if (!isFinite(remainingMs))
+        return showSeconds === false ? "--:--" : "--:--:--";
+    if (remainingMs === 0)
+        return formatCountdown(0, showSeconds);
+    const sign = remainingMs > 0 ? "-" : "+";
+    return sign + formatCountdown(Math.abs(remainingMs), showSeconds);
+}
+
 function skipKey(event) {
     if (!event)
         return "";
