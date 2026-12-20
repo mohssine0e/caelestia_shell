@@ -47,9 +47,6 @@ Singleton {
     property string _mutationOutput: ""
     property string _organizeOutput: ""
     property string _cancelOutput: ""
-    readonly property bool generatingTopic: generateTopicProc.running
-    property var _generateTopicInput: ({})
-    property string _generateTopicOutput: ""
     property var _selectionQueue: []
     property var _activeSelection: ({})
     property string _selectionOutput: ""
@@ -63,8 +60,6 @@ Singleton {
     signal topicDeleted(string topic, int count)
     signal topicRestored(string topic, int count)
     signal organizationFinished(string noteId, bool success, string message)
-    signal topicGenerated(string topic, int count, string action, string message)
-    signal topicGenerateFailed(string message)
     signal assistantSelectionSaved(var note, string clientToken)
     signal assistantSelectionSaveFailed(string message, string clientToken)
 
@@ -223,21 +218,6 @@ Singleton {
         root._listOutput = ""
         listProc.command = ["python3", root.backendPath, "list"]
         listProc.running = true
-    }
-
-    function generateTopic(topicQuery): bool {
-        const query = String(topicQuery || "").trim()
-        if (!query) return false
-        if (generateTopicProc.running) {
-            Toaster.toast(qsTr("Notes"), qsTr("Already generating a topic in the background…"), "hourglass_top")
-            return false
-        }
-        root._generateTopicOutput = ""
-        root._generateTopicInput = { topic: query }
-        generateTopicProc.command = ["python3", root.backendPath, "generate-topic"]
-        generateTopicProc.running = true
-        Toaster.toast(qsTr("Generating notes…"), qsTr("Creating topic notes for \"%1\"").arg(query), "auto_awesome")
-        return true
     }
 
     function saveDraft(noteId, rawContent, clientToken, analyzeAfterSave): bool {
@@ -668,37 +648,6 @@ Singleton {
             Qt.callLater(() => root._startNextTriageCancellation())
         }
         stdout: SplitParser { onRead: data => root._cancelOutput += data }
-    }
-
-    Process {
-        id: generateTopicProc
-
-        stdinEnabled: true
-        onStarted: write(JSON.stringify(root._generateTopicInput) + "\n")
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const result = root.parseResult(text)
-                if (result.success) {
-                    root.refresh()
-                    const action = result.action || "created"
-                    const count = result.count || 0
-                    const topic = result.topic || ""
-                    const message = result.message || ""
-                    root.topicGenerated(topic, count, action, message)
-                    if (action === "already_covered") {
-                        Toaster.toast(qsTr("Already covered"), message || qsTr("Topic \"%1\" is already covered.").arg(topic), "check_circle")
-                    } else if (action === "merged") {
-                        Toaster.toast(qsTr("Merged into topic"), message || qsTr("Merged %1 notes into \"%2\"").arg(count).arg(topic), "call_merge")
-                    } else {
-                        Toaster.toast(qsTr("Topic created"), message || qsTr("Created dedicated topic \"%1\" with %2 notes").arg(topic).arg(count), "auto_awesome")
-                    }
-                } else {
-                    const msg = result.error || qsTr("Failed to generate notes for this topic.")
-                    root.topicGenerateFailed(msg)
-                    Toaster.toast(qsTr("Generation failed"), msg, "error")
-                }
-            }
-        }
     }
 
     Process {

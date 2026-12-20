@@ -2407,6 +2407,11 @@ def _find_topic_coverage(db: sqlite3.Connection, query: str) -> tuple[str, str, 
 
 
 def generate_topic(payload: dict[str, Any]) -> dict[str, Any]:
+    """Legacy capture-side topic generator.
+
+    The Notes HUD review view uses markdown_lessons.py smart-request instead; this
+    path is kept only for capture workflow compatibility and is not wired to QML.
+    """
     topic_query = str(payload.get("topic", "")).strip()
     if not topic_query or len(topic_query) > 120:
         raise ValueError("Enter a topic of 1 to 120 characters.")

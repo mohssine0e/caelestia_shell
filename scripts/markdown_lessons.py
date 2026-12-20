@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import difflib
+import fcntl
 import hashlib
 import json
 import os
@@ -52,6 +53,46 @@ TOPIC_ALIASES: dict[str, str] = {
 
 def slug(value: str) -> str:
     return SLUG.sub('-', value.casefold()).strip('-')[:60]
+
+
+def strip_topic_prefix(topic: str, title: str) -> str:
+    """Remove a leading '<topic> — ' style prefix from a lesson title."""
+    text = re.sub(r'\s+', ' ', str(title or '')).strip()
+    topic_clean = re.sub(r'\s+', ' ', str(topic or '')).strip()
+    if not text or not topic_clean:
+        return text
+    candidates = [topic_clean]
+    first_word = topic_clean.split(' ', 1)[0]
+    if first_word and first_word != topic_clean:
+        candidates.append(first_word)
+    for candidate in candidates:
+        pattern = r'^\s*' + re.escape(candidate) + r'\s*[—–\-:|·]\s*(.+)$'
+        match = re.match(pattern, text, re.I)
+        if match and match.group(1).strip():
+            return match.group(1).strip()
+    return text
+
+
+def normalize_lesson_body(lesson_title: str, content: str, topic: str = '') -> str:
+    """Return a lesson body with a single canonical '# <lesson_title>' header."""
+    title = re.sub(r'\s+', ' ', str(lesson_title or '')).strip()
+    lines = str(content or '').strip().splitlines()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and lines[0].startswith('# '):
+        lines.pop(0)
+        while lines and not lines[0].strip():
+            lines.pop(0)
+    if lines:
+        duplicate = re.match(r'^##\s+(.+?)\s*$', lines[0])
+        if duplicate:
+            duplicate_title = strip_topic_prefix(topic, duplicate.group(1)) if topic else duplicate.group(1).strip()
+            if duplicate_title.casefold() == title.casefold():
+                lines.pop(0)
+                while lines and not lines[0].strip():
+                    lines.pop(0)
+    body = '\n'.join(lines).strip()
+    return f'# {title}\n\n{body}' if body else f'# {title}'
 
 
 def safe_lesson_text(text: str) -> bool:
@@ -199,6 +240,41 @@ def read_state() -> dict[str, Any]:
 
 def write_state(state: dict[str, Any]) -> None:
     atomic_write(STATE, json.dumps(state, ensure_ascii=False, indent=2) + '\n')
+
+
+class _StateLock:
+    def __init__(self) -> None:
+        self._handle = None
+
+    def __enter__(self):
+        lock_path = STATE.with_name(STATE.name + '.lock')
+        lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._handle = open(lock_path, 'a+', encoding='utf-8')
+        fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if self._handle is not None:
+            try:
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                self._handle.close()
+                self._handle = None
+        return False
+
+
+def state_lock() -> _StateLock:
+    return _StateLock()
+
+
+def suggestion_fingerprint(action: str, heading: str, before: str, after: str) -> str:
+    normalized = '|'.join((
+        str(action).strip().casefold(),
+        re.sub(r'\s+', ' ', str(heading)).strip().casefold(),
+        re.sub(r'\s+', ' ', str(before)).strip().casefold(),
+        re.sub(r'\s+', ' ', str(after)).strip().casefold(),
+    ))
+    return hashlib.sha256(normalized.encode('utf-8')).hexdigest()
 
 
 def snippet(text: str, at: int, length: int) -> str:
@@ -358,12 +434,13 @@ def save(payload: dict[str, Any]) -> dict[str, Any]:
     if len(content) > 200_000:
         raise ValueError('Lesson is too large.')
     atomic_write(path, content)
-    state = read_state()
-    state['undo'].pop(entry['id'], None)
-    for item in state['suggestions']:
-        if item['lesson_id'] == entry['id'] and item['state'] == 'suggested':
-            item['state'] = 'dismissed'
-    write_state(state)
+    with state_lock():
+        state = read_state()
+        state['undo'].pop(entry['id'], None)
+        for item in state['suggestions']:
+            if item['lesson_id'] == entry['id'] and item['state'] == 'suggested':
+                item['state'] = 'dismissed'
+        write_state(state)
     return response(entry['id'])
 
 
@@ -441,6 +518,122 @@ def find_topic(topic_name: str) -> list[dict[str, Any]]:
     return [e for e in lessons() if e['topic'].casefold() == t]
 
 
+MUTATION_CUES = re.compile(
+    r'\b(add|append|expand|extend|include|cover|update|merge|fix|improve|insert|'
+    r'more on|notes on|write about|explain more)\b', re.I)
+QUESTION_CUES = re.compile(
+    r'^(what|how|why|when|where|which|who|whom|whose|can|could|does|do|is|are|'
+    r'was|were|should|explain|describe|compare|tell me|give me|list|show me)\b', re.I)
+STOPWORDS = {
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'do', 'does',
+    'for', 'from', 'how', 'i', 'in', 'into', 'is', 'it', 'me', 'my', 'of', 'on',
+    'or', 'please', 'should', 'that', 'the', 'this', 'to', 'was', 'were', 'what',
+    'when', 'where', 'which', 'who', 'why', 'with', 'would', 'you', 'note', 'notes',
+    'add', 'append', 'expand', 'include', 'cover', 'update', 'merge', 'fix',
+    'more', 'about', 'write', 'explain', 'describe', 'compare', 'tell', 'give',
+    'list', 'show',
+}
+
+
+def _topic_is_read_only(topic: str, entries: list[dict[str, Any]]) -> bool:
+    items = [e for e in entries if e['topic'] == topic]
+    return bool(items) and all(e.get('read_only') for e in items)
+
+
+def _meaningful_tokens(text: str) -> list[str]:
+    words = re.findall(r'[a-z0-9+#]+', str(text).casefold())
+    return [w for w in words if len(w) >= 2 and w not in STOPWORDS]
+
+
+def _lesson_search_text(entry: dict[str, Any]) -> str:
+    parts = [str(entry.get('title', '')), str(entry.get('subconcept', '')),
+             str(entry.get('topic', ''))]
+    for section in entry.get('sections') or []:
+        parts.append(str(section.get('title', '')))
+    try:
+        text = Path(entry['path']).read_text(encoding='utf-8')
+        parts.append(META.sub('', text, count=1)[:8000])
+    except OSError:
+        pass
+    return ' '.join(parts).casefold()
+
+
+def _score_lesson(entry: dict[str, Any], query: str) -> float:
+    tokens = _meaningful_tokens(query)
+    if not tokens:
+        return 0.0
+    headline = f"{entry.get('title', '')} {entry.get('subconcept', '')}".casefold()
+    text = _lesson_search_text(entry)
+    score = 0.0
+    for token in tokens:
+        if token in headline:
+            score += 3.0
+        elif token in text:
+            score += 1.0
+    return score
+
+
+def _pick_lesson(entries: list[dict[str, Any]], query: str,
+                 explicit_lesson_id: str = '') -> tuple[dict[str, Any], float]:
+    if not entries:
+        raise ValueError('Topic has no lessons.')
+    if explicit_lesson_id:
+        match = next((entry for entry in entries if entry['id'] == explicit_lesson_id), None)
+        if not match:
+            raise ValueError('Lesson not found in this topic.')
+        return match, _score_lesson(match, query)
+    best = entries[0]
+    best_score = _score_lesson(best, query)
+    for entry in entries[1:]:
+        score = _score_lesson(entry, query)
+        if score > best_score:
+            best, best_score = entry, score
+    return best, best_score
+
+
+def _candidate_lessons(entries: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    hits: dict[tuple[str, str], int] = {}
+    try:
+        for hit in search_lessons({'query': text, 'limit': 40}).get('results', []):
+            key = (hit['topic'], hit['lesson_id'])
+            hits[key] = hits.get(key, 0) + 1
+    except (ValueError, TypeError):
+        pass
+    scored = []
+    for entry in entries:
+        if entry.get('read_only'):
+            continue
+        score = _score_lesson(entry, text) + hits.get((entry['topic'], entry['id']), 0) * 2.0
+        if score > 0:
+            scored.append({
+                'topic': entry['topic'],
+                'lesson_id': entry['id'],
+                'subconcept': entry['subconcept'],
+                'title': entry['title'],
+                'score': round(score, 3),
+            })
+    scored.sort(key=lambda item: (-item['score'], item['topic'].casefold(), item['lesson_id']))
+    return scored
+
+
+def _wrap_course_result(created: dict[str, Any], request_id: str) -> dict[str, Any]:
+    if not created.get('success'):
+        return created
+    result = dict(created)
+    result['request_id'] = request_id
+    action = result.get('action')
+    if action == 'read_only':
+        result['status'] = 'read_only'
+        result['intent'] = 'read_only'
+    elif action == 'exists':
+        result['status'] = 'existing_topic'
+        result['intent'] = 'create_course'
+    else:
+        result['status'] = 'created'
+        result['intent'] = 'create_course'
+    return result
+
+
 def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     query = str(payload.get('topic', '')).strip()
     if not query or len(query) > 120 or notes_backend._detect_sensitive_content(query):
@@ -451,9 +644,19 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
 
     # ── Smart resolution: does this actually belong to an existing topic? ──
     existing_topics = list({e['topic'] for e in lessons()})
-    resolved = resolve_existing_topic(query, existing_topics)
+    resolved = None if payload.get('force_new') else resolve_existing_topic(query, existing_topics)
     if resolved:
         existing_lessons = find_topic(resolved)
+        if existing_lessons and all(item.get('read_only') for item in existing_lessons):
+            return {
+                'success': True,
+                'action': 'read_only',
+                'status': 'read_only',
+                'topic': resolved,
+                'lesson_count': len(existing_lessons),
+                'message': f'Topic "{resolved}" is read-only. Create a new course to add notes there.',
+                'lessons': lessons(),
+            }
         return {
             'success': True,
             'action': 'exists',
@@ -505,9 +708,11 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
     for index, item in enumerate(items, 1):
         if not isinstance(item, dict):
             raise ValueError('AI returned an invalid lesson. No files changed.')
-        subconcept = str(item.get('subconcept', '')).strip()
-        lesson_title = str(item.get('title', '')).strip()
+        raw_subconcept = str(item.get('subconcept', '')).strip()
+        raw_title = str(item.get('title', '')).strip()
         content = str(item.get('content', '')).strip()
+        lesson_title = strip_topic_prefix(title, raw_title or raw_subconcept) or raw_subconcept
+        subconcept = lesson_title
         name_slug = slug(subconcept)
         lesson_id = f'{course_slug}-{name_slug}'
         if not all((subconcept, lesson_title, content, name_slug)) or lesson_id in used:
@@ -515,7 +720,7 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
         if any('\n' in value or '\r' in value for value in (subconcept, lesson_title)):
             raise ValueError('AI returned an invalid lesson title. No files changed.')
         used.add(lesson_id)
-        body = content if content.startswith('# ') else f'# {lesson_title}\n\n{content}'
+        body = normalize_lesson_body(lesson_title, content, title)
         text = (f'---\nid: {lesson_id}\ntopic: {title}\nsubconcept: {subconcept}'
                 f'\norder: {index * 10}\n---\n{body}\n')
         if not safe_lesson_text(text):
@@ -544,7 +749,7 @@ def generate_course(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def suggest_additions(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run fill-gap review on the first lesson of an existing topic and return suggestions."""
+    """Stage additions for an existing topic, optionally scoped by a request/lesson."""
     query = str(payload.get('topic', '')).strip()
     if not query:
         raise ValueError('Topic is required.')
@@ -553,11 +758,217 @@ def suggest_additions(payload: dict[str, Any]) -> dict[str, Any]:
     existing = find_topic(resolved)
     if not existing:
         raise ValueError('Topic not found.')
-    first = existing[0]
-    result = review({'id': first['id'], 'question': 'Find important gaps'}, fill=True)
-    result['topic'] = first['topic']
-    result['lesson_id'] = first['id']
+    if all(item.get('read_only') for item in existing):
+        return {
+            'success': True,
+            'status': 'read_only',
+            'action': 'read_only',
+            'topic': existing[0]['topic'],
+            'lesson_id': existing[0]['id'],
+            'message': f'"{existing[0]["topic"]}" is read-only. Create a new course to add notes there.',
+            'lessons': lessons(),
+        }
+    question = str(payload.get('query') or payload.get('question') or '').strip()
+    explicit_id = str(payload.get('lesson_id') or '').strip()
+    target, _ = _pick_lesson(existing, question or query, explicit_id)
+    review_payload: dict[str, Any] = {'id': target['id'], 'question': question}
+    if payload.get('request_id'):
+        review_payload['request_id'] = str(payload['request_id'])
+    result = review(review_payload, fill=True)
+    result['topic'] = target['topic']
+    result['lesson_id'] = target['id']
+    result['target_lesson_id'] = target['id']
+    result['lessons'] = lessons()
+    result['status'] = 'proposed'
+    result['intent'] = 'propose_additions'
+    result.setdefault('message', f'Staged {len(result.get("suggestions", []))} addition(s) for {target["topic"]}.')
     return result
+
+
+def smart_request(payload: dict[str, Any]) -> dict[str, Any]:
+    request_id = str(payload.get('request_id') or '').strip() or str(uuid.uuid4())
+    text = str(payload.get('text') or '').strip()
+    if not text:
+        raise ValueError('Enter a question, a topic, or what to add.')
+    if len(text) > 2000:
+        raise ValueError('Keep the request under 2,000 characters.')
+    if notes_backend._detect_sensitive_content(text):
+        raise ValueError('This request contains private values.')
+    mode_hint = str(payload.get('mode_hint') or 'auto').strip().lower()
+    if mode_hint not in ('auto', 'ask', 'propose_additions', 'create_course'):
+        mode_hint = 'auto'
+    selected_topic = str(payload.get('selected_topic') or '').strip()
+    selected_lesson_id = str(payload.get('selected_lesson_id') or '').strip()
+
+    if mode_hint == 'create_course':
+        return _wrap_course_result(generate_course({'topic': text, 'force_new': True}), request_id)
+
+    entries = lessons()
+    topic_names: list[str] = []
+    for entry in entries:
+        if entry['topic'] not in topic_names:
+            topic_names.append(entry['topic'])
+    writable_topics = [t for t in topic_names if not _topic_is_read_only(t, entries)]
+    read_only_topics = [t for t in topic_names if t not in writable_topics]
+
+    resolved = resolve_existing_topic(text, writable_topics + read_only_topics)
+    if resolved and resolved in read_only_topics:
+        items = [e for e in entries if e['topic'] == resolved]
+        return {
+            'success': True, 'request_id': request_id, 'status': 'read_only',
+            'intent': 'read_only', 'topic': resolved,
+            'lesson_id': items[0]['id'] if items else '',
+            'candidates': [], 'lessons': entries,
+            'message': f'"{resolved}" is read-only. Create a new course to add notes there.',
+        }
+
+    question_signal = text.rstrip().endswith('?') or bool(QUESTION_CUES.match(text))
+    mutation_signal = bool(MUTATION_CUES.search(text)) and not question_signal
+    if mode_hint == 'ask':
+        intent = 'ask'
+    elif mode_hint == 'propose_additions':
+        intent = 'propose_additions'
+    elif question_signal:
+        intent = 'ask'
+    elif mutation_signal:
+        intent = 'propose_additions'
+    else:
+        intent = 'create_course'
+
+    if intent == 'create_course':
+        if resolved and resolved in writable_topics:
+            items = [e for e in entries if e['topic'] == resolved]
+            explicit = selected_lesson_id if selected_lesson_id in {i['id'] for i in items} else ''
+            lesson, _ = _pick_lesson(items, text, explicit)
+            return {
+                'success': True, 'request_id': request_id, 'status': 'existing_topic',
+                'intent': 'create_course', 'topic': resolved,
+                'target_lesson_id': lesson['id'], 'lesson_id': lesson['id'],
+                'candidates': [{'topic': resolved, 'lesson_id': lesson['id'], 'score': 1.0}],
+                'lessons': entries,
+                'message': f'"{resolved}" already exists. Propose additions or create a new course.',
+            }
+        scored = _candidate_lessons(entries, text)
+        if scored:
+            return {
+                'success': True, 'request_id': request_id, 'status': 'ambiguous',
+                'intent': 'create_course', 'topic': scored[0]['topic'],
+                'candidates': scored[:5], 'lessons': entries,
+                'message': 'Existing notes look related. Pick one or create a new course.',
+            }
+        return _wrap_course_result(generate_course({'topic': text}), request_id)
+
+    target_topic = resolved if resolved in writable_topics else None
+    if not target_topic and selected_topic in writable_topics and (
+            mode_hint in ('ask', 'propose_additions') or mutation_signal):
+        target_topic = selected_topic
+
+    candidates: list[dict[str, Any]] = []
+    target_lesson: dict[str, Any] | None = None
+    if target_topic:
+        items = [e for e in entries if e['topic'] == target_topic]
+        explicit = selected_lesson_id if selected_lesson_id in {i['id'] for i in items} else ''
+        target_lesson, _ = _pick_lesson(items, text, explicit)
+        candidates = [{'topic': target_topic, 'lesson_id': target_lesson['id'], 'score': 1.0}]
+    else:
+        scored = _candidate_lessons(entries, text)
+        candidates = scored[:5]
+        if scored:
+            top = scored[0]
+            second = scored[1] if len(scored) > 1 else None
+            close = bool(second and second['score'] >= top['score'] * 0.75
+                         and (second['topic'] != top['topic'] or second['lesson_id'] != top['lesson_id']))
+            if close:
+                return {
+                    'success': True, 'request_id': request_id, 'status': 'ambiguous',
+                    'intent': intent, 'topic': top['topic'], 'candidates': candidates,
+                    'lessons': entries,
+                    'message': 'Several notes match. Pick one or create a new course.',
+                }
+            target_lesson = next((e for e in entries if e['id'] == top['lesson_id']), None)
+
+    if target_lesson is None:
+        return {
+            'success': True, 'request_id': request_id, 'status': 'ambiguous',
+            'intent': intent, 'topic': selected_topic if selected_topic in writable_topics else '',
+            'candidates': candidates, 'lessons': entries,
+            'message': 'No matching notes found. Create a new course for this request?',
+        }
+
+    target_topic = target_lesson['topic']
+    if intent == 'ask':
+        result = review({'id': target_lesson['id'], 'question': text, 'request_id': request_id})
+        return {
+            'success': True, 'request_id': request_id, 'status': 'answered', 'intent': 'ask',
+            'topic': target_topic, 'target_lesson_id': target_lesson['id'],
+            'lesson_id': target_lesson['id'], 'answer': result.get('answer', ''),
+            'suggestions': result.get('suggestions', []), 'candidates': candidates,
+            'lessons': lessons(),
+            'message': f'Answered from "{target_lesson["subconcept"]}".',
+        }
+
+    question = text
+    if _normalize_topic(text) == _normalize_topic(target_topic):
+        question = ''
+    result = suggest_additions({
+        'topic': target_topic, 'query': question,
+        'lesson_id': target_lesson['id'], 'request_id': request_id,
+    })
+    if result.get('status') == 'read_only':
+        return result
+    result.update({
+        'success': True, 'request_id': request_id, 'status': 'proposed',
+        'intent': 'propose_additions', 'topic': target_topic,
+        'target_lesson_id': target_lesson['id'], 'lesson_id': target_lesson['id'],
+        'candidates': candidates, 'lessons': lessons(),
+    })
+    if not result.get('message'):
+        result['message'] = f'Staged {len(result.get("suggestions", []))} addition(s) for {target_topic}.'
+    return result
+
+
+def stage_answer(payload: dict[str, Any]) -> dict[str, Any]:
+    """Stage the latest AI answer as an append suggestion for the lesson."""
+    lesson_id = str(payload.get('id', ''))
+    entry, _, text = lesson(lesson_id)
+    if entry['read_only']:
+        raise ValueError('Captured notes are managed by the capture workflow.')
+    answer = str(payload.get('answer') or '').strip()
+    if not answer:
+        raise ValueError('No answer to add as a note.')
+    if len(answer) > 8000:
+        raise ValueError('Answer is too long to add as a note.')
+    if notes_backend._detect_sensitive_content(answer):
+        raise ValueError('This answer contains private values.')
+    request_id = str(payload.get('request_id') or '').strip() or str(uuid.uuid4())
+    fingerprint = suggestion_fingerprint('add', '', '', answer)
+    base_revision = digest(text)
+    candidate = {
+        'id': str(uuid.uuid4()), 'request_id': request_id, 'lesson_id': lesson_id,
+        'action': 'add', 'heading': '', 'before': '', 'after': answer,
+        'reason': str(payload.get('reason') or 'Added from AI answer').strip()[:300],
+        'fingerprint': fingerprint, 'base_revision': base_revision,
+        'provider': 'answer', 'state': 'suggested',
+    }
+    try:
+        result = apply_change(text, candidate)
+        if result == text or metadata(result) is None:
+            raise ValueError('The answer did not produce a valid note.')
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+    with state_lock():
+        state = read_state()
+        duplicate = any(
+            item.get('lesson_id') == lesson_id and item.get('state') in ('suggested', 'saved')
+            and (item.get('fingerprint') or suggestion_fingerprint(
+                item.get('action', ''), item.get('heading', ''),
+                item.get('before', ''), item.get('after', ''))) == fingerprint
+            for item in state['suggestions'])
+        if not duplicate:
+            state['suggestions'].append(candidate)
+            write_state(state)
+    return dict(response(lesson_id), request_id=request_id,
+                message='Already suggested.' if duplicate else 'Staged as a suggestion.')
 
 
 def section_end(text: str, heading: str) -> int:
@@ -589,8 +1000,17 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
     entry, _, text = lesson(lesson_id)
     if entry['read_only']:
         raise ValueError('The capture archive is private and is not sent to AI.')
-    question = ('Find important gaps in this lesson and its course structure.' if fill
-                else str(payload.get('question', '')).strip())
+    raw_question = str(payload.get('question', '')).strip()
+    scope = str(payload.get('scope') or 'lesson').strip().lower()
+    if scope not in ('lesson', 'topic'):
+        scope = 'lesson'
+    if raw_question:
+        question = raw_question
+    elif fill:
+        question = ('Find important gaps across this topic and its lessons.' if scope == 'topic'
+                    else 'Find important gaps in this lesson and its course structure.')
+    else:
+        question = ''
     if not question or len(question) > 4000:
         raise ValueError('Enter a question under 4,000 characters.')
     if notes_backend._detect_sensitive_content(question + text):
@@ -606,8 +1026,10 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
         'For ordinary questions, answer without suggestions. In Ask mode, when the user explicitly requests a change to this lesson, '
         'answer briefly and propose exact add, replace, or remove edits for the requested part only. For example, shorten or clarify '
         'an existing diagram with replace, add requested commands with add, or replace an explanation with a clearer one. '
-        'Never propose edits for a question that only asks for an explanation. Fill mode examines the active lesson and sibling files, and may '
-        'suggest a missing > Watch out block, a concise example, or a new subconcept lesson if the existing course lacks one. '
+        'Never propose edits for a question that only asks for an explanation. '
+        'Fill/additions mode examines the active lesson and sibling files and follows the requested addition when one is '
+        'given; it may also suggest a missing > Watch out block, a concise example, or a new subconcept lesson if the '
+        'existing course lacks one. '
         'Suggest only useful, nonduplicate changes. No fixed suggestion count. Keep the author\'s clear learner voice. '
         'The course index reads ## and ### headings directly. If adding or changing headings, keep each under 50 characters, '
         'specific to the material beneath it, and use ### only for a real subtopic. Do not add index-only summary text. '
@@ -623,7 +1045,7 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
     raw, provider = notes_backend._run_provider(system, json.dumps({
         'question': question, 'lesson': text[:30_000], 'existing_headings': headings,
         'neighboring_lessons': sibling_context if fill else [dict(title=e['title'], subconcept=e['subconcept']) for e in neighbors],
-        'mode': 'fill gaps' if fill else 'ask',
+        'mode': 'fill gaps' if fill else 'ask', 'scope': 'topic' if (fill and scope == 'topic') else 'lesson',
     }, ensure_ascii=False))
     parsed = notes_backend._extract_llm_json(raw)
     if not isinstance(parsed, dict) or not isinstance(parsed.get('answer'), str) or not isinstance(parsed.get('suggestions'), list):
@@ -631,9 +1053,9 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
     answer = parsed['answer'].strip()
     if not answer or notes_backend._detect_sensitive_content(answer):
         raise ValueError('AI returned an unsafe or empty answer. No files changed.')
-    state = read_state()
-    request_id = str(uuid.uuid4())
+    request_id = str(payload.get('request_id') or '').strip() or str(uuid.uuid4())
     candidates = []
+    seen_fingerprints = set()
     for item in parsed['suggestions']:
         if not isinstance(item, dict):
             continue
@@ -657,9 +1079,13 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
         limit = 30_000 if action == 'new_lesson' else 8_000
         if max(len(before), len(after)) > limit or notes_backend._detect_sensitive_content(before + after):
             continue
+        fingerprint = suggestion_fingerprint(action, heading, before, after)
+        if fingerprint in seen_fingerprints:
+            continue
         candidate = {'id': str(uuid.uuid4()), 'request_id': request_id, 'lesson_id': lesson_id,
                      'action': action, 'heading': heading, 'before': before, 'after': after,
-                     'reason': str(item.get('reason', '')).strip()[:300], 'base_revision': digest(text),
+                     'reason': str(item.get('reason', '')).strip()[:300],
+                     'fingerprint': fingerprint, 'base_revision': digest(text),
                      'provider': provider, 'state': 'suggested'}
         try:
             if action != 'new_lesson':
@@ -668,23 +1094,53 @@ def review(payload: dict[str, Any], fill: bool = False) -> dict[str, Any]:
                     continue
         except ValueError:
             continue
+        seen_fingerprints.add(fingerprint)
         candidates.append(candidate)
-    for item in state['suggestions']:
-        if item['lesson_id'] == lesson_id and item['state'] == 'suggested':
-            item['state'] = 'dismissed'
-    state['suggestions'].extend(candidates)
-    write_state(state)
+    body_text = re.sub(r'\s+', ' ', META.sub('', text, count=1)).casefold()
+    with state_lock():
+        state = read_state()
+        existing_fps = set()
+        for item in state['suggestions']:
+            if item.get('state') not in ('suggested', 'saved'):
+                continue
+            fp = item.get('fingerprint') or suggestion_fingerprint(
+                item.get('action', ''), item.get('heading', ''),
+                item.get('before', ''), item.get('after', ''))
+            existing_fps.add((item.get('lesson_id'), fp))
+        filtered = []
+        for candidate in candidates:
+            key = (lesson_id, candidate['fingerprint'])
+            if key in existing_fps:
+                continue
+            normalized_after = re.sub(r'\s+', ' ', candidate['after']).strip().casefold()
+            if candidate['action'] == 'add' and normalized_after and normalized_after in body_text:
+                continue
+            existing_fps.add(key)
+            filtered.append(candidate)
+        state['suggestions'].extend(filtered)
+        write_state(state)
     return dict(response(lesson_id), answer=answer, request_id=request_id)
 
 
 def accept(payload: dict[str, Any], all_items: bool = False) -> dict[str, Any]:
+    with state_lock():
+        lesson_id = _accept_locked(payload, all_items)
+    return response(lesson_id)
+
+
+def _accept_locked(payload: dict[str, Any], all_items: bool = False) -> str:
     lesson_id = str(payload.get('id', ''))
     entry, path, current = lesson(lesson_id)
     if entry['read_only']:
         raise ValueError('Captured notes are managed by the capture workflow.')
     state = read_state()
-    selected = [s for s in state['suggestions'] if s['lesson_id'] == lesson_id and s['state'] == 'suggested'
-                and (s['request_id'] == payload.get('request_id') if all_items else s['id'] == payload.get('suggestion_id'))]
+    if all_items:
+        request_filter = payload.get('request_id')
+        selected = [s for s in state['suggestions'] if s['lesson_id'] == lesson_id and s['state'] == 'suggested'
+                    and (not request_filter or s['request_id'] == request_filter)]
+    else:
+        selected = [s for s in state['suggestions'] if s['lesson_id'] == lesson_id and s['state'] == 'suggested'
+                    and s['id'] == payload.get('suggestion_id')]
     if not selected:
         raise ValueError('No pending suggestion selected.')
     old_hash = digest(current)
@@ -692,21 +1148,25 @@ def accept(payload: dict[str, Any], all_items: bool = False) -> dict[str, Any]:
         raise ValueError('The lesson changed since these suggestions were made. Ask AI again.')
     updated = current
     new_files = []
+    topic_entries = [item for item in lessons() if item['topic'] == entry['topic']]
+    max_order = max((item['order'] for item in topic_entries), default=0)
+    next_order = (max_order // 10 + 1) * 10
     for proposal in selected:
         if proposal['action'] == 'new_lesson':
             name = slug(proposal['heading'])
             new_id = f'{slug(entry["topic"])}-{name}'
-            order = max((item['order'] for item in lessons() if item['topic'] == entry['topic']), default=0) + 10 + 10 * len(new_files)
+            order = next_order
             destination = path.parent / f'{order // 10:02d}-{name}.md'
             if (destination.exists() or any(item['id'] == new_id for item in lessons())
                     or any(other == destination for other, _ in new_files)):
                 raise ValueError('The suggested subconcept already exists.')
-            body = proposal['after'].strip()
+            body = normalize_lesson_body(proposal['heading'], proposal['after'], entry['topic'])
             content = (f'---\nid: {new_id}\ntopic: {entry["topic"]}\nsubconcept: {proposal["heading"]}'
                        f'\norder: {order}\n---\n{body}\n')
             if not safe_lesson_text(content):
                 raise ValueError('The suggested lesson is invalid or contains private values.')
             new_files.append((destination, content))
+            next_order += 10
         else:
             updated = apply_change(updated, proposal)
     if (updated == current and not new_files) or metadata(updated) is None or metadata(updated)['id'] != entry['id']:
@@ -717,8 +1177,16 @@ def accept(payload: dict[str, Any], all_items: bool = False) -> dict[str, Any]:
         atomic_write(destination, content)
     manifest_path = path.parent / 'course.json'
     manifest_before = manifest_path.read_text(encoding='utf-8') if manifest_path.exists() else ''
-    if new_files and manifest_before:
-        manifest = json.loads(manifest_before)
+    if new_files:
+        if manifest_before:
+            manifest = json.loads(manifest_before)
+        else:
+            new_names = {destination.name for destination, _ in new_files}
+            manifest = {
+                'id': slug(entry['topic']),
+                'title': entry['topic'],
+                'lessons': sorted(item.name for item in path.parent.glob('*.md') if item.name not in new_names),
+            }
         manifest['lessons'] = list(manifest.get('lessons', [])) + [destination.name for destination, _ in new_files]
         atomic_write(manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
     for proposal in selected:
@@ -731,22 +1199,29 @@ def accept(payload: dict[str, Any], all_items: bool = False) -> dict[str, Any]:
                                 'new_files': {str(destination): digest(content) for destination, content in new_files},
                                 'manifest_before': manifest_before}
     write_state(state)
-    return response(lesson_id)
+    return lesson_id
 
 
 def dismiss(payload: dict[str, Any]) -> dict[str, Any]:
     lesson_id = str(payload.get('id', ''))
-    state = read_state()
-    item = next((s for s in state['suggestions'] if s['lesson_id'] == lesson_id
-                 and s['id'] == payload.get('suggestion_id') and s['state'] == 'suggested'), None)
-    if not item:
-        raise ValueError('Suggestion not found.')
-    item['state'] = 'dismissed'
-    write_state(state)
+    with state_lock():
+        state = read_state()
+        item = next((s for s in state['suggestions'] if s['lesson_id'] == lesson_id
+                     and s['id'] == payload.get('suggestion_id') and s['state'] == 'suggested'), None)
+        if not item:
+            raise ValueError('Suggestion not found.')
+        item['state'] = 'dismissed'
+        write_state(state)
     return response(lesson_id)
 
 
 def undo(payload: dict[str, Any]) -> dict[str, Any]:
+    with state_lock():
+        lesson_id = _undo_locked(payload)
+    return response(lesson_id)
+
+
+def _undo_locked(payload: dict[str, Any]) -> str:
     lesson_id = str(payload.get('id', ''))
     entry, path, current = lesson(lesson_id)
     state = read_state()
@@ -770,13 +1245,16 @@ def undo(payload: dict[str, Any]) -> dict[str, Any]:
             item['base_revision'] = digest(snapshot['before'])
     del state['undo'][lesson_id]
     write_state(state)
-    return response(entry['id'])
+    return entry['id']
 
 
 def main() -> int:
+    payload: dict[str, Any] = {}
     try:
         action = sys.argv[1]
-        payload = json.loads(sys.stdin.read() or '{}')
+        parsed_payload = json.loads(sys.stdin.read() or '{}')
+        if isinstance(parsed_payload, dict):
+            payload = parsed_payload
         result = {
             'list': list_response,
             'read': lambda: response(str(payload.get('id', ''))),
@@ -785,7 +1263,9 @@ def main() -> int:
             'delete-lesson': lambda: delete_lessons(payload),
             'delete-topic': lambda: delete_lessons(payload, True),
             'generate': lambda: generate_course(payload),
+            'smart-request': lambda: smart_request(payload),
             'suggest-additions': lambda: suggest_additions(payload),
+            'stage-answer': lambda: stage_answer(payload),
             'ask': lambda: review(payload),
             'fill': lambda: review(payload, True),
             'accept': lambda: accept(payload),
@@ -795,6 +1275,8 @@ def main() -> int:
         }[action]()
     except (KeyError, IndexError, ValueError, RuntimeError, TypeError, OSError, json.JSONDecodeError) as exc:
         result = {'success': False, 'error': str(exc)}
+    if isinstance(payload, dict) and payload.get('request_id'):
+        result.setdefault('request_id', str(payload['request_id']))
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result['success'] else 1
 

@@ -81,8 +81,9 @@ class MarkdownLessonsTest(unittest.TestCase):
             {'subconcept': 'B', 'title': 'B', 'content': '## Quick recall\n\n- B\n\n```bash\necho B\n```'},
         ]})
         result = lessons.generate_course({'topic': 'Sample'})
-        with self.assertRaises(ValueError):
-            lessons.generate_course({'topic': 'Sample'})
+        duplicate = lessons.generate_course({'topic': 'Sample'})
+        self.assertEqual('exists', duplicate['action'])
+        self.assertEqual('Sample', duplicate['topic'])
         with self.assertRaises(ValueError):
             lessons.save({'id': result['lesson_id'], 'revision': 'stale', 'content': 'x'})
 
@@ -141,6 +142,208 @@ class MarkdownLessonsTest(unittest.TestCase):
         self.assertEqual(0o600, archive.stat().st_mode & 0o777)
         with self.assertRaises(ValueError):
             lessons.review({'id': 'captured-inbox', 'question': 'Explain this'})
+
+    def _create_docker_course(self):
+        self.provider({'title': 'Docker', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Containers\n\nDocker runs containers.\n\n```bash\ndocker ps\n```'},
+            {'subconcept': 'Networking', 'title': 'Networking',
+             'content': '## Compose networks\n\nCompose creates networks for services.\n\n```yaml\nservices:\n  web: {}\n```'},
+        ]})
+        return lessons.generate_course({'topic': 'Docker'})
+
+    def test_smart_request_answers_long_question_without_creating_topic(self):
+        created = self._create_docker_course()
+        before = len(lessons.lessons())
+        long_question = ('how does docker compose networking connect containers and volumes across services? '
+                         + 'please explain ' * 12)
+        self.assertGreater(len(long_question), 120)
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Compose creates one network per project.', 'suggestions': [],
+        }), 'mock')):
+            result = lessons.smart_request({'request_id': 'req-answer', 'text': long_question})
+        self.assertEqual('answered', result['status'])
+        self.assertEqual('req-answer', result['request_id'])
+        self.assertEqual('Docker', result['topic'])
+        self.assertIn('Compose', result['answer'])
+        self.assertEqual(before, len(lessons.lessons()))
+        self.assertEqual(created['lesson_id'], lessons.find_topic('Docker')[0]['id'])
+
+    def test_smart_request_routes_variant_topic_to_existing(self):
+        self._create_docker_course()
+        before = len({item['topic'] for item in lessons.lessons()})
+        result = lessons.smart_request({'request_id': 'req-variant', 'text': 'docker compose'})
+        self.assertEqual('existing_topic', result['status'])
+        self.assertEqual('Docker', result['topic'])
+        self.assertEqual(before, len({item['topic'] for item in lessons.lessons()}))
+
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added a compose volumes note.',
+            'suggestions': [{'action': 'add', 'heading': '', 'before': '',
+                             'after': '- Use `docker volume ls` to inspect volumes.',
+                             'reason': 'Covers volume inspection.'}],
+        }), 'mock')):
+            proposed = lessons.smart_request({'request_id': 'req-add', 'text': 'add notes about volumes to Docker'})
+        self.assertEqual('proposed', proposed['status'])
+        self.assertEqual('Docker', proposed['topic'])
+        self.assertEqual(1, len(proposed['suggestions']))
+        self.assertIn('docker volume ls', proposed['suggestions'][0]['after'])
+        target = proposed['target_lesson_id']
+        original = lessons.response(target)['content']
+        accepted = lessons.accept({'id': target, 'request_id': 'req-add'}, True)
+        self.assertIn('docker volume ls', accepted['content'])
+        reverted = lessons.undo({'id': target})
+        self.assertEqual(original, reverted['content'])
+
+    def test_smart_request_dedupes_and_preserves_unrelated_suggestions(self):
+        self._create_docker_course()
+        suggestion = {'action': 'add', 'heading': '', 'before': '',
+                      'after': '- Always pin image tags.',
+                      'reason': 'Reproducible deploys.'}
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added pinning note.', 'suggestions': [suggestion],
+        }), 'mock')):
+            first = lessons.smart_request({'request_id': 'req-1', 'text': 'add notes about pinning images to Docker'})
+        self.assertEqual(1, len(first['suggestions']))
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added pinning note.', 'suggestions': [suggestion],
+        }), 'mock')):
+            second = lessons.smart_request({'request_id': 'req-2', 'text': 'add notes about pinning images to Docker'})
+        state = lessons.read_state()
+        lesson_suggestions = [s for s in state['suggestions'] if s['state'] == 'suggested']
+        self.assertEqual(1, len(lesson_suggestions))
+        self.assertEqual(1, len(second['suggestions']))
+
+        other = {'action': 'add', 'heading': '', 'before': '',
+                 'after': '- Use multi-stage builds.',
+                 'reason': 'Smaller images.'}
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added build note.', 'suggestions': [other],
+        }), 'mock')):
+            lessons.smart_request({'request_id': 'req-3', 'text': 'add notes about build stages to Docker'})
+        state = lessons.read_state()
+        active = [s for s in state['suggestions'] if s['state'] == 'suggested']
+        self.assertEqual(2, len(active))
+
+    def test_smart_request_ambiguous_and_new_topic(self):
+        for title, label in (('Docker', 'Docker'), ('Kubernetes', 'Kubernetes')):
+            self.provider({'title': title, 'lessons': [
+                {'subconcept': 'Networking', 'title': 'Networking',
+                 'content': f'## Networking\n\n{label} networking basics.\n\n```bash\necho {label}\n```'},
+                {'subconcept': 'Basics', 'title': 'Basics',
+                 'content': f'## Basics\n\n{label} basics.\n\n```bash\necho ok\n```'},
+            ]})
+            lessons.generate_course({'topic': title})
+        topics_before = {item['topic'] for item in lessons.lessons()}
+        ambiguous = lessons.smart_request({'request_id': 'req-amb', 'text': 'networking'})
+        self.assertEqual('ambiguous', ambiguous['status'])
+        verify_candidates = any(item['topic'] == 'Docker' for item in ambiguous['candidates'])
+        self.assertTrue(verify_candidates)
+        self.assertGreaterEqual(len(ambiguous['candidates']), 2)
+        self.assertEqual(topics_before, {item['topic'] for item in lessons.lessons()})
+
+        self.provider({'title': 'Redis', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Basics\n\nRedis stores data in memory.\n\n```bash\nredis-cli ping\n```'},
+            {'subconcept': 'Persistence', 'title': 'Persistence',
+             'content': '## Persistence\n\nRedis can persist to disk.\n\n```bash\nredis-cli save\n```'},
+        ]})
+        created = lessons.smart_request({'request_id': 'req-new', 'text': 'Redis'})
+        self.assertEqual('created', created['status'])
+        self.assertEqual('req-new', created['request_id'])
+        self.assertIn('Redis', {item['topic'] for item in lessons.lessons()})
+
+    def test_read_only_topic_returns_clean_status(self):
+        database = Path(self.temp.name) / 'captures.sqlite'
+        db = sqlite3.connect(database)
+        db.execute('CREATE TABLE notes (id TEXT, title TEXT, raw_content TEXT, deleted_at TEXT, '
+                   'keep_decision TEXT, category TEXT, created_at TEXT)')
+        db.execute('INSERT INTO notes VALUES (?,?,?,?,?,?,?)',
+                   ('note-1', 'My note', 'A private capture', None, 'keep', 'personal', '2026-01-01'))
+        db.commit()
+        db.close()
+        with patch.object(lessons.notes_backend, 'database_path', return_value=database):
+            lessons.sync_captures()
+        result = lessons.smart_request({'request_id': 'req-ro', 'text': 'Captures'})
+        self.assertEqual('read_only', result['status'])
+        self.assertEqual('Captures', result['topic'])
+        generated = lessons.generate_course({'topic': 'Captures'})
+        self.assertEqual('read_only', generated['action'])
+        suggested = lessons.suggest_additions({'topic': 'Captures'})
+        self.assertEqual('read_only', suggested['status'])
+
+    def test_stage_answer_and_accept_all_without_request_filter(self):
+        self._create_docker_course()
+        target = lessons.find_topic('Docker')[0]['id']
+        staged = lessons.stage_answer({'id': target, 'answer': '- Pin base image tags.'})
+        self.assertEqual(1, len(staged['suggestions']))
+        duplicate = lessons.stage_answer({'id': target, 'answer': '- Pin base image tags.'})
+        self.assertEqual(1, len(duplicate['suggestions']))
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added another note.',
+            'suggestions': [{'action': 'add', 'heading': '', 'before': '',
+                             'after': '- Keep images small.', 'reason': 'Size matters.'}],
+        }), 'mock')):
+            review = lessons.review({'id': target, 'question': 'add another note'}, fill=True)
+        self.assertEqual(2, len(review['suggestions']))
+        accepted = lessons.accept({'id': target}, True)
+        self.assertIn('Pin base image tags.', accepted['content'])
+        self.assertIn('Keep images small.', accepted['content'])
+        lessons.undo({'id': target})
+
+    def test_fill_scope_topic_changes_default_question(self):
+        self._create_docker_course()
+        target = lessons.find_topic('Docker')[0]['id']
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Gaps found.', 'suggestions': [],
+        }), 'mock')) as provider:
+            lessons.review({'id': target, 'scope': 'topic'}, fill=True)
+        context = json.loads(provider.call_args.args[1])
+        self.assertIn('across this topic', context['question'])
+        self.assertEqual('topic', context['scope'])
+
+    def test_normalize_title_and_body(self):
+        self.assertEqual('Overview', lessons.strip_topic_prefix('Kubernetes', 'Kubernetes — Overview'))
+        self.assertEqual('JVM & runtime', lessons.strip_topic_prefix('Java Backend', 'Java backend — JVM & runtime'))
+        self.assertEqual('Processes & services', lessons.strip_topic_prefix('Linux Systems', 'Linux — Processes & services'))
+        self.assertEqual('Runners', lessons.strip_topic_prefix('GitHub Actions', 'Runners'))
+        body = lessons.normalize_lesson_body(
+            '4xx Client Errors',
+            '# 4xx Client Errors\n\n## 4xx Client Errors\n\nBody paragraph.\n',
+        )
+        self.assertEqual('# 4xx Client Errors\n\nBody paragraph.', body)
+        self.provider({'title': 'Docker', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Docker — Basics Overview',
+             'content': '## Docker — Basics Overview\n\nIntro.\n\n```bash\necho ok\n```'},
+            {'subconcept': 'Usage', 'title': 'Usage',
+             'content': 'Useful commands.\n\n```bash\necho done\n```'},
+        ]})
+        created = lessons.generate_course({'topic': 'Docker'})
+        course = lessons.ROOT / 'docker'
+        first = (course / '01-basics-overview.md').read_text()
+        self.assertIn('subconcept: Basics Overview', first)
+        self.assertIn('\n---\n# Basics Overview\n\nIntro.', first)
+        self.assertNotIn('## Basics Overview', first)
+        self.assertEqual('Basics Overview', created['lessons'][0]['subconcept'])
+
+    def test_manifest_order_and_accept_new_lesson(self):
+        self._create_docker_course()
+        target = lessons.find_topic('Docker')[0]['id']
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'answer': 'Added a troubleshooting subconcept.',
+            'suggestions': [{'action': 'new_lesson', 'heading': 'Troubleshooting', 'before': '',
+                             'after': '# Troubleshooting\n\n## Logs\n\n- Run `docker logs <name>`.',
+                             'reason': 'Missing debug lesson.'}],
+        }), 'mock')):
+            proposed = lessons.review({'id': target}, fill=True)
+        lessons.accept({'id': target, 'request_id': proposed['request_id']}, True)
+        course = lessons.ROOT / 'docker'
+        manifest = json.loads((course / 'course.json').read_text())
+        new_name = manifest['lessons'][-1]
+        self.assertEqual('03-troubleshooting.md', new_name)
+        new_text = (course / new_name).read_text()
+        self.assertIn('order: 30', new_text)
+        self.assertIn('id: docker-troubleshooting', new_text)
 
 
 if __name__ == '__main__':
