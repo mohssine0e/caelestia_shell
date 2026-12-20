@@ -46,6 +46,12 @@ Item {
     property bool loadingDelayPassed: false
     property int currentIndex: -1
     property int displayIndex: -1
+    property bool rolling: false
+    readonly property bool translationOn: LyricsSource.translationActive
+    readonly property bool translationRow: root.translationOn && !root.rolling
+        && root.mode === "lyrics" && root.currentIndex >= 0
+    readonly property real translationScale: 0.88
+    readonly property real translationOpacity: 0.86
 
     readonly property var overlay: LyricsSource.overlayState({
         "hasPlayer": !!root.player,
@@ -125,6 +131,7 @@ Item {
 
     function syncImmediate(): void {
         rollAnim.stop();
+        root.rolling = false;
         root.rollProgress = 0.0;
         root.displayIndex = root.currentIndex;
 
@@ -144,7 +151,10 @@ Item {
 
         const r = LyricsSource.rowsForIndex(root.currentIndex);
         root.textCurr = root.currentIndex < 0 ? "" : r.current;
-        root.textNext = r.next;
+        if (root.translationOn && root.currentIndex >= 0)
+            root.textNext = LyricsSource.translationForIndex(root.currentIndex);
+        else
+            root.textNext = r.next;
         root.textIn = "";
     }
 
@@ -157,8 +167,9 @@ Item {
 
         root.textCurr = oldIdx < 0 ? "" : rOld.current;
         root.textNext = rNew.current;
-        root.textIn = rNew.next;
+        root.textIn = root.translationOn ? LyricsSource.translationForIndex(newIdx) : rNew.next;
         root.displayIndex = newIdx;
+        root.rolling = true;
 
         rollAnim.restart();
     }
@@ -259,6 +270,10 @@ Item {
             root.syncImmediate();
             root.refresh();
         }
+        function onTranslationActiveChanged() {
+            root.syncImmediate();
+            root.refresh();
+        }
         function onOffsetChanged() {
             root.refresh();
         }
@@ -302,6 +317,7 @@ Item {
             root.textNext = root.textIn;
             root.textIn = "";
             root.rollProgress = 0.0;
+            root.rolling = false;
         }
     }
 
@@ -368,14 +384,21 @@ Item {
         }
 
         // Item 2: Incoming next -> current (glides up to primary position, scales up, turns primary)
+        // With translation on, this row shows the translation of the current line once settled.
         LyricRow {
             text: root.textNext
             targetCenterY: root.yNext - root.shiftY
-            scaleFactor: root.scaleSide + root.rollProgress * (1.0 - root.scaleSide)
-            opacity: 0.55 + root.rollProgress * (1.0 - 0.55)
-            textColor: root.mode === "loading"
-                ? Colours.palette.m3onSurfaceVariant
-                : root.lerpColor(Colours.palette.m3onSurfaceVariant, Colours.palette.m3primary, root.rollProgress)
+            scaleFactor: root.translationRow
+                ? root.translationScale
+                : (root.scaleSide + root.rollProgress * (1.0 - root.scaleSide))
+            opacity: root.translationRow
+                ? root.translationOpacity
+                : (0.55 + root.rollProgress * (1.0 - 0.55))
+            textColor: root.translationRow
+                ? Colours.palette.m3onSurface
+                : (root.mode === "loading"
+                    ? Colours.palette.m3onSurfaceVariant
+                    : root.lerpColor(Colours.palette.m3onSurfaceVariant, Colours.palette.m3primary, root.rollProgress))
             visible: opacity > 0 && text.length > 0
         }
 

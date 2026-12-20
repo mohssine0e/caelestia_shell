@@ -178,6 +178,77 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 height: 1
+                visible: LyricsSource.status === "synced" || LyricsSource.status === "plain"
+                color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
+            }
+
+            // Row 2.5: AI lyrics translation toggle (Arabic only)
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.maximumWidth: mainCol.width
+                visible: LyricsSource.status === "synced" || LyricsSource.status === "plain"
+                spacing: Tokens.spacing.extraSmall
+
+                MaterialIcon {
+                    text: "translate"
+                    color: LyricsSource.translating ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.builders.small.build()
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Tr.tr("Translate to Arabic")
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3onSurfaceVariant
+                    elide: Text.ElideRight
+                }
+
+                Item {
+                    implicitWidth: translationSwitch.implicitWidth
+                    implicitHeight: translationSwitch.implicitHeight
+
+                    StyledSwitch {
+                        id: translationSwitch
+                        anchors.centerIn: parent
+                        visible: !LyricsSource.translating
+                        checked: LyricsSource.translationActive
+                        onClicked: LyricsSource.toggleTranslation()
+                    }
+
+                    CircularIndicator {
+                        anchors.centerIn: parent
+                        visible: LyricsSource.translating
+                        running: visible
+                        implicitSize: 22
+                    }
+
+                    Connections {
+                        target: LyricsSource
+                        function onTranslationActiveChanged() {
+                            translationSwitch.checked = LyricsSource.translationActive;
+                        }
+                        function onTranslatingChanged() {
+                            if (!LyricsSource.translating)
+                                translationSwitch.checked = LyricsSource.translationActive;
+                        }
+                    }
+                }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                Layout.maximumWidth: mainCol.width
+                visible: LyricsSource.translationError.length > 0
+                text: LyricsSource.translationError
+                color: Colours.palette.m3error
+                font: Tokens.font.label.small
+                wrapMode: Text.WordWrap
+            }
+
+            // Divider
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
                 color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
             }
 
