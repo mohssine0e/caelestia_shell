@@ -15,6 +15,21 @@ StyledRect {
         ? Colours.palette.m3error
         : Colours.palette.m3onSurface
 
+    readonly property string dateText: {
+        const day = PrayerTimes.todayDay;
+        if (!day)
+            return "";
+        const parts = day.date.split("-").map(Number);
+        if (parts.length !== 3)
+            return day.date;
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        return Tr.formatDateTime(d, "dddd, d MMMM yyyy");
+    }
+    readonly property bool isArabicLocale: String(Tr.locale.name || "").toLowerCase().indexOf("ar") === 0
+    readonly property string hijriText: PrayerTimes.settings.display.show_hijri && PrayerTimes.todayDay
+        ? Logic.hijriText(PrayerTimes.todayDay, PrayerTimes.settings, isArabicLocale)
+        : ""
+
     color: Colours.tPalette.m3surfaceContainer
     radius: Tokens.rounding.largeIncreased
     border.width: 1
@@ -35,13 +50,13 @@ StyledRect {
             Item { Layout.fillWidth: true }
 
             StyledText {
-                text: PrayerTimes.dateText
+                text: root.dateText
                 font: Tokens.font.body.small
                 color: Colours.palette.m3onSurfaceVariant
             }
 
             StyledText {
-                visible: PrayerTimes.hijriText.length > 0
+                visible: root.hijriText.length > 0
                 text: "·"
                 font: Tokens.font.body.small
                 color: Colours.palette.m3onSurfaceVariant
@@ -49,8 +64,8 @@ StyledRect {
             }
 
             StyledText {
-                visible: PrayerTimes.hijriText.length > 0
-                text: PrayerTimes.hijriText
+                visible: root.hijriText.length > 0
+                text: root.hijriText
                 font: Tokens.font.body.small
                 color: Colours.palette.m3primary
             }

@@ -5,6 +5,8 @@
 
 var PRAYER_KEYS = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
 
+var MOROCCO_TIMEZONE = "Africa/Casablanca";
+
 var METHOD_IDS = [
     "mwl", "egypt", "karachi", "makkah", "dubai", "isna", "kuwait", "qatar",
     "singapore", "turkey", "tehran", "jafari", "france", "russia", "morocco", "custom"
@@ -442,8 +444,9 @@ function allEvents(schedule, settings) {
     return events;
 }
 
-function findNextPrayer(schedule, settings, nowMs) {
-    const events = allEvents(schedule, settings);
+function findNextPrayerIn(events, nowMs) {
+    if (!Array.isArray(events))
+        return null;
     for (const event of events) {
         if (event.isPrayer && event.epoch_ms !== null && event.epoch_ms > nowMs)
             return event;
@@ -451,8 +454,9 @@ function findNextPrayer(schedule, settings, nowMs) {
     return null;
 }
 
-function findPreviousEvent(schedule, settings, nowMs) {
-    const events = allEvents(schedule, settings);
+function findPreviousEventIn(events, nowMs) {
+    if (!Array.isArray(events))
+        return null;
     let previous = null;
     for (const event of events) {
         if (event.epoch_ms === null)
@@ -465,6 +469,14 @@ function findPreviousEvent(schedule, settings, nowMs) {
     return previous;
 }
 
+function findNextPrayer(schedule, settings, nowMs) {
+    return findNextPrayerIn(allEvents(schedule, settings), nowMs);
+}
+
+function findPreviousEvent(schedule, settings, nowMs) {
+    return findPreviousEventIn(allEvents(schedule, settings), nowMs);
+}
+
 function progressFraction(previous, next, nowMs) {
     if (!previous || !next || previous.epoch_ms === null || next.epoch_ms === null)
         return 0;
@@ -475,9 +487,82 @@ function progressFraction(previous, next, nowMs) {
     return Math.max(0, Math.min(1, value));
 }
 
-function findToday(schedule) {
+function _padDatePart(n) {
+    return (n < 10 ? "0" : "") + n;
+}
+
+function _dayOffsetMinutes(day) {
+    if (!day || !day.times)
+        return null;
+    for (const key of PRAYER_KEYS) {
+        const entry = day.times[key];
+        if (!entry || !entry.iso)
+            continue;
+        const parts = _isoParts(entry.iso);
+        if (parts)
+            return parts.offsetMinutes;
+    }
+    return null;
+}
+
+function scheduleOffsetMinutes(schedule, nowMs) {
+    if (!schedule || !Array.isArray(schedule.days))
+        return null;
+    const ms = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    let best = null;
+    let bestDiff = Infinity;
+    for (const day of schedule.days) {
+        const offset = _dayOffsetMinutes(day);
+        if (offset === null)
+            continue;
+        let reference = null;
+        for (const key of PRAYER_KEYS) {
+            const entry = day.times ? day.times[key] : null;
+            if (entry && typeof entry.epoch_ms === "number") {
+                reference = entry.epoch_ms;
+                break;
+            }
+        }
+        const diff = reference === null ? Infinity : Math.abs(reference - ms);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = offset;
+        }
+    }
+    return best;
+}
+
+// Local calendar date (YYYY-MM-DD) for nowMs. Uses the schedule's UTC offset when
+// available, otherwise the system local date.
+function localDateKey(nowMs, offsetMinutes) {
+    const ms = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    if (offsetMinutes === null || offsetMinutes === undefined) {
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${_padDatePart(d.getMonth() + 1)}-${_padDatePart(d.getDate())}`;
+    }
+    const d = new Date(ms + offsetMinutes * 60000);
+    return `${d.getUTCFullYear()}-${_padDatePart(d.getUTCMonth() + 1)}-${_padDatePart(d.getUTCDate())}`;
+}
+
+function scheduleDateKey(schedule, nowMs) {
+    const ms = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    const offset = scheduleOffsetMinutes(schedule, ms);
+    return localDateKey(ms, offset);
+}
+
+function needsRollover(schedule, dateKey) {
+    return !!(schedule && schedule.today && dateKey && dateKey !== schedule.today);
+}
+
+function findDay(schedule, dateKey) {
     if (!schedule || !Array.isArray(schedule.days) || schedule.days.length === 0)
         return null;
+    if (dateKey) {
+        for (const day of schedule.days) {
+            if (day.date === dateKey)
+                return day;
+        }
+    }
     if (schedule.today) {
         for (const day of schedule.days) {
             if (day.date === schedule.today)
@@ -485,6 +570,12 @@ function findToday(schedule) {
         }
     }
     return schedule.days[Math.min(1, schedule.days.length - 1)];
+}
+
+function findToday(schedule, nowMs) {
+    if (typeof nowMs === "number" && isFinite(nowMs))
+        return findDay(schedule, scheduleDateKey(schedule, nowMs));
+    return findDay(schedule, "");
 }
 
 function buildRows(day, settings, nextPrayer, nowMs, use12h) {

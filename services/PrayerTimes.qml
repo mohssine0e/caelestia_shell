@@ -27,14 +27,21 @@ Singleton {
     property string _lastSavedJson: ""
     property bool _pendingCompute: false
     property var _pendingNotification: null
+    property string _rolloverKey: ""
+    property var _scheduleOffset: null
+    property string _todayDateKey: ""
 
     readonly property bool enabled: settings.enabled
     readonly property bool hasLocation: Logic.hasLocation(settings)
     readonly property bool use12h: Logic.resolveUse12h(settings, Units.twelveHourClock)
 
-    readonly property var todayDay: Logic.findToday(schedule)
-    readonly property var nextPrayer: schedule ? Logic.findNextPrayer(schedule, settings, nowMs) : null
-    readonly property var previousEvent: schedule ? Logic.findPreviousEvent(schedule, settings, nowMs) : null
+    readonly property string todayDateKey: _todayDateKey
+    readonly property var todayDay: schedule && _todayDateKey.length > 0
+        ? Logic.findDay(schedule, _todayDateKey)
+        : (schedule ? Logic.findDay(schedule, "") : null)
+    readonly property var events: schedule ? Logic.allEvents(schedule, settings) : []
+    readonly property var nextPrayer: events.length > 0 ? Logic.findNextPrayerIn(events, nowMs) : null
+    readonly property var previousEvent: events.length > 0 ? Logic.findPreviousEventIn(events, nowMs) : null
     readonly property real progress: Logic.progressFraction(previousEvent, nextPrayer, nowMs)
     // Stable list for the Repeater: passed/next state is derived per row from nowMs.
     readonly property var rows: todayDay ? Logic.buildRows(todayDay, settings, null, 0, use12h) : []
@@ -55,21 +62,6 @@ Singleton {
     readonly property string countdownText: nextPrayer
         ? Logic.formatSignedCountdown(countdownRemainingMs, settings.display.show_seconds)
         : (settings.display.show_seconds === false ? "--:--" : "--:--:--")
-
-    readonly property string dateText: {
-        if (!todayDay)
-            return "";
-        const parts = todayDay.date.split("-").map(Number);
-        if (parts.length !== 3)
-            return todayDay.date;
-        const d = new Date(parts[0], parts[1] - 1, parts[2]);
-        return Tr.formatDateTime(d, "dddd, d MMMM yyyy");
-    }
-
-    readonly property bool isArabicLocale: String(Tr.locale.name || "").toLowerCase().indexOf("ar") === 0
-    readonly property string hijriText: settings.display.show_hijri && todayDay
-        ? Logic.hijriText(todayDay, settings, isArabicLocale)
-        : ""
 
     readonly property string coordinatesText: hasLocation
         ? `${Number(settings.location.latitude).toFixed(2)}, ${Number(settings.location.longitude).toFixed(2)}`
@@ -102,19 +94,27 @@ Singleton {
 
     function setTickActive(active: bool): void {
         tickActive = active;
-        if (active)
+        if (active) {
             nowMs = Date.now();
+            _checkDayChange();
+        }
     }
 
     function refresh(): void {
         nowMs = Date.now();
         if (!hasLocation) {
-            schedule = null;
+            _clearSchedule();
             error = "";
             _rescheduleNotification();
             return;
         }
         _computeNow();
+    }
+
+    function _clearSchedule(): void {
+        schedule = null;
+        _scheduleOffset = null;
+        _todayDateKey = "";
     }
 
     function _needsRecompute(path: string): bool {
@@ -141,7 +141,7 @@ Singleton {
         saveTimer.restart();
         if (_needsRecompute(path)) {
             if (!hasLocation) {
-                schedule = null;
+                _clearSchedule();
                 error = "";
             } else {
                 computeDebounce.restart();
@@ -158,7 +158,7 @@ Singleton {
         next.location.latitude = city.latitude;
         next.location.longitude = city.longitude;
         next.location.label = city.name;
-        next.location.timezone = "Africa/Casablanca";
+        next.location.timezone = Logic.MOROCCO_TIMEZONE;
         next.location.mode = "manual";
         settings = Logic.normalizeSettings(next);
         saveTimer.restart();
@@ -235,7 +235,7 @@ Singleton {
 
     function _computeNow(): void {
         if (!hasLocation) {
-            schedule = null;
+            _clearSchedule();
             error = "";
             computing = false;
             return;
@@ -257,7 +257,7 @@ Singleton {
             "--madhab", s.madhab,
             "--high-lat", s.high_latitude_rule,
             "--adjust", JSON.stringify(s.adjustments),
-            "--days", "3",
+            "--days", "4",
             "--start-offset", "-1",
             "--hijri-adjust", String(s.display.hijri_adjust_days)
         ];
@@ -276,8 +276,14 @@ Singleton {
             } else {
                 error = "";
                 schedule = parsed.data;
+                _scheduleOffset = Logic.scheduleOffsetMinutes(parsed.data, Date.now());
+                _rolloverKey = "";
+                _todayDateKey = "";
+                nowMs = Date.now();
+                _checkDayChange();
                 lastUpdated = new Date().toISOString();
                 _cleanupSkipped();
+                _scheduleRollover();
             }
         }
         if (_pendingCompute && hasLocation) {
@@ -302,10 +308,35 @@ Singleton {
     }
 
     function _scheduleRollover(): void {
-        const now = new Date();
-        const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
-        rolloverTimer.interval = Math.max(1000, next.getTime() - now.getTime());
+        const now = Date.now();
+        const offsetMinutes = _scheduleOffset === null || _scheduleOffset === undefined
+            ? -new Date(now).getTimezoneOffset()
+            : _scheduleOffset;
+        const offsetMs = offsetMinutes * 60000;
+        const local = new Date(now + offsetMs);
+        const nextMidnightUtc = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1) - offsetMs;
+        const target = nextMidnightUtc + 5000;
+        rolloverTimer.interval = Math.max(1000, target - now);
         rolloverTimer.restart();
+    }
+
+    function _checkDayChange(): void {
+        if (!schedule) {
+            if (_todayDateKey.length > 0)
+                _todayDateKey = "";
+            return;
+        }
+        const key = Logic.localDateKey(nowMs, _scheduleOffset);
+        if (key !== _todayDateKey)
+            _todayDateKey = key;
+        if (!Logic.needsRollover(schedule, key))
+            return;
+        if (!hasLocation || computing || computeProc.running)
+            return;
+        if (_rolloverKey === key)
+            return;
+        _rolloverKey = key;
+        refresh();
     }
 
     function _rescheduleNotification(): void {
@@ -369,7 +400,10 @@ Singleton {
         interval: 1000
         repeat: true
         running: root.tickActive
-        onTriggered: root.nowMs = Date.now()
+        onTriggered: {
+            root.nowMs = Date.now();
+            root._checkDayChange();
+        }
     }
 
     Timer {
@@ -390,7 +424,8 @@ Singleton {
         id: rolloverTimer
         repeat: false
         onTriggered: {
-            root.refresh();
+            root.nowMs = Date.now();
+            root._checkDayChange();
             root._scheduleRollover();
         }
     }

@@ -293,4 +293,44 @@ TestCase {
         compare(Logic.methodLabel("morocco"), "Morocco (Habous)");
         compare(Logic.prayerLabel("jumuah"), "Jumu'ah");
     }
+
+    function test_findTodayUsesCurrentTime() {
+        const schedule = _schedule();
+        const day17 = Logic.findToday(schedule, _epoch("2026-12-17T10:00:00+00:00"));
+        compare(day17.date, "2026-12-17");
+        const day18 = Logic.findToday(schedule, _epoch("2026-12-18T01:00:00+00:00"));
+        compare(day18.date, "2026-12-18");
+        // Even with a stale schedule.today, the live clock picks the right day.
+        const stale = JSON.parse(JSON.stringify(schedule));
+        stale.today = "2026-12-17";
+        compare(Logic.findToday(stale, _epoch("2026-12-18T01:00:00+00:00")).date, "2026-12-18");
+        // Offset-aware date key (fixture ISO entries are +00:00).
+        compare(Logic.scheduleDateKey(schedule, _epoch("2026-12-18T00:30:00+00:00")), "2026-12-18");
+        // Without nowMs, falls back to schedule.today.
+        compare(Logic.findToday(schedule).date, "2026-12-17");
+    }
+
+    function test_cachedEventsAndDayHelpers() {
+        const schedule = _schedule();
+        const s = Logic.normalizeSettings({});
+        const now = _epoch("2026-12-17T10:00:00+00:00");
+        const events = Logic.allEvents(schedule, s);
+        const next = Logic.findNextPrayerIn(events, now);
+        compare(next.key, "dhuhr");
+        const prev = Logic.findPreviousEventIn(events, now);
+        compare(prev.key, "sunrise");
+        compare(Logic.findNextPrayer(schedule, s, now).key, "dhuhr");
+        compare(Logic.findPreviousEvent(schedule, s, now).key, "sunrise");
+        compare(Logic.findNextPrayerIn(null, now), null);
+        compare(Logic.findPreviousEventIn([], now), null);
+        compare(Logic.scheduleOffsetMinutes(schedule, now), 0);
+        compare(Logic.localDateKey(now, 60), "2026-12-17");
+        compare(Logic.localDateKey(_epoch("2026-12-17T23:30:00+00:00"), 60), "2026-12-18");
+        compare(Logic.findDay(schedule, "2026-12-18").date, "2026-12-18");
+        compare(Logic.findDay(schedule, "2099-01-01").date, "2026-12-17");
+        compare(Logic.needsRollover(schedule, "2026-12-17"), false);
+        compare(Logic.needsRollover(schedule, "2026-12-18"), true);
+        compare(Logic.needsRollover(schedule, ""), false);
+        compare(Logic.MOROCCO_TIMEZONE, "Africa/Casablanca");
+    }
 }
