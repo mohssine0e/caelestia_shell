@@ -10,6 +10,7 @@ import qs.components
 import qs.components.controls
 import qs.components.effects
 import qs.services
+import "../../utils/scripts/notes.js" as Logic
 
 Rectangle {
     id: root
@@ -27,11 +28,44 @@ Rectangle {
     property string rawMarkdown: ""
     property string revision: ""
     property string lessonTitle: ""
+    property string lessonTopic: ""
+    readonly property string displayTitle: {
+        const title = root.lessonTitle || qsTr("Lesson");
+        const topic = root.lessonTopic.trim();
+        if (!topic)
+            return title;
+        const escaped = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (title.toLowerCase() === topic.toLowerCase())
+            return title;
+        if (new RegExp("^" + escaped + "\\s*[—–\\-:|·]\\s*", "i").test(title))
+            return title;
+        return topic + " · " + title;
+    }
     property bool editMode: false
     property bool aiOpen: false
+    property bool askInputOpen: false
+    property string fillScope: "lesson"
+    property real _askInputHeight: 34
+    property var _answerCache: ({})
+    property string _lastLessonId: ""
+    readonly property bool aiHasContent: Logic.aiHasContent(root.askInputOpen, root.answer, root.suggestions.length)
+    readonly property var suggestionGroups: {
+        const groups = Logic.groupSuggestions(root.suggestions);
+        const labels = {
+            new_lesson: qsTr("New subconcepts"),
+            add: qsTr("Additions"),
+            replace: qsTr("Replacements"),
+            remove: qsTr("Removals")
+        };
+        for (const group of groups)
+            group.label = labels[group.action] || group.action;
+        return groups;
+    }
     property string answer: ""
     property string errorMessage: ""
     property string requestId: ""
+    property var externalReview: null
+    property string _loadedLessonId: ""
     property var suggestions: []
     property bool canUndo: false
     property var pending: ({})
@@ -231,6 +265,48 @@ Rectangle {
         }
     }
 
+    function applyReview(review): void {
+        root.askInputOpen = false
+        root.externalReview = review || null
+        root._consumeReview()
+    }
+
+    function clearAnswer(): void {
+        root.answer = ""
+        if (root.lessonId)
+            root._answerCache[root.lessonId] = ""
+    }
+
+    function buildSuggestionDiff(proposal): var {
+        return Logic.buildSuggestionDiff(proposal);
+    }
+
+    function _consumeReview(): void {
+        const review = root.externalReview
+        if (!review || !root.lessonId)
+            return
+        if (review.lessonId && review.lessonId !== root.lessonId) {
+            root.externalReview = null
+            return
+        }
+        if (root._loadedLessonId !== root.lessonId)
+            return
+        if (review.answer)
+            root.answer = review.answer
+        if (review.question)
+            questionInput.text = review.question
+        if (review.requestId)
+            root.requestId = review.requestId
+        if (review.suggestions && review.suggestions.length)
+            root.suggestions = review.suggestions
+        if (root.lessonId && root.answer)
+            root._answerCache[root.lessonId] = root.answer
+        if (root.answer || root.suggestions.length)
+            root.aiOpen = true
+        root.askInputOpen = false
+        root.externalReview = null
+    }
+
     function finish(text): void {
         try {
             const result = JSON.parse(text)
@@ -245,18 +321,25 @@ Rectangle {
             root.rawMarkdown = result.content || ""
             root.revision = result.revision || ""
             root.lessonTitle = result.lesson?.title || ""
+            root.lessonTopic = result.lesson?.topic || ""
             root.suggestions = result.suggestions || []
             root.canUndo = !!result.can_undo
+            root._loadedLessonId = root.lessonId
             if (root.pending.action === "ask" || root.pending.action === "fill") {
                 root.answer = result.answer || ""
                 root.requestId = result.request_id || ""
                 root.aiOpen = true
+                if (root.pending.action === "fill")
+                    root.askInputOpen = false
+                if (root.lessonId && root.answer)
+                    root._answerCache[root.lessonId] = root.answer
             } else {
                 root.requestId = root.suggestions.length ? root.suggestions[0].request_id : ""
             }
             if (root.pending.action === "save") root.editMode = false
             if (root.pending.action === "save" || root.pending.action === "accept" || root.pending.action === "accept-all"
                     || root.pending.action === "undo") root.lessonsChanged()
+            root._consumeReview()
         } catch (e) {
             root.errorMessage = qsTr("The lesson backend returned an invalid response.")
         }
@@ -373,10 +456,15 @@ Rectangle {
                 const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/)
                 if (heading) {
                     flushMd()
-                    if (heading[1].length === 1 && heading[2] === root.lessonTitle) {
+                    const headingText = heading[2].trim()
+                    if (heading[1].length === 1 && headingText === root.lessonTitle) {
                         continue;
                     }
-                    blocks.push({ kind: "heading", level: heading[1].length, content: heading[2] })
+                    if (blocks.length === 0 && root.lessonTitle
+                            && headingText.toLowerCase() === root.lessonTitle.trim().toLowerCase()) {
+                        continue;
+                    }
+                    blocks.push({ kind: "heading", level: heading[1].length, content: headingText })
                 } else {
                     mdBuffer.push(line)
                 }
@@ -485,14 +573,23 @@ Rectangle {
     }
 
     onLessonIdChanged: {
+        if (root._lastLessonId && root._lastLessonId !== root.lessonId && root.answer)
+            root._answerCache[root._lastLessonId] = root.answer
+        root._lastLessonId = root.lessonId
         root.editMode = false
         previewList.contentY = 0
         root.aiOpen = false
-        root.answer = ""
+        root.askInputOpen = false
+        root.answer = root.lessonId ? (root._answerCache[root.lessonId] || "") : ""
         root.requestId = ""
         root.lessonTitle = ""
+        root.lessonTopic = ""
         root.suggestions = []
         root.revision = ""
+        root._loadedLessonId = ""
+        if (root.externalReview && root.externalReview.lessonId
+                && root.externalReview.lessonId !== root.lessonId)
+            root.externalReview = null
         if (root.lessonId) Qt.callLater(() => root.run("read"))
     }
 
@@ -543,7 +640,7 @@ Rectangle {
                 spacing: 8
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.lessonTitle || qsTr("Lesson")
+                    text: root.displayTitle
                     color: Colours.palette.m3onSurface
                     font: Tokens.font.title.small
                     elide: Text.ElideRight
@@ -552,18 +649,43 @@ Rectangle {
                     actionIcon: "auto_awesome"
                     label: qsTr("Ask AI")
                     visible: !root.readOnly
-                    onTriggered: root.aiOpen = !root.aiOpen
+                    onTriggered: {
+                        if (root.askInputOpen) {
+                            root.askInputOpen = false
+                            if (!root.aiHasContent)
+                                root.aiOpen = false
+                        } else {
+                            root.askInputOpen = true
+                            root.aiOpen = true
+                            Qt.callLater(() => questionInput.forceActiveFocus())
+                        }
+                    }
+                }
+                HeaderAction {
+                    actionIcon: "tune"
+                    label: qsTr("Scope: %1").arg(root.fillScope === "topic" ? qsTr("Topic") : qsTr("Lesson"))
+                    visible: !root.readOnly
+                    enabled: !root.busy && !root.editMode && !!root.revision
+                    onTriggered: root.fillScope = root.fillScope === "topic" ? "lesson" : "topic"
                 }
                 HeaderAction {
                     actionIcon: "lightbulb"
-                    label: root.busy ? qsTr("Thinking…") : qsTr("Fill gaps")
+                    label: root.busy ? qsTr("Thinking…")
+                        : (root.suggestions.length > 0 ? qsTr("Fill gaps · %1").arg(root.suggestions.length) : qsTr("Fill gaps"))
                     running: root.busy && root.pending.action === "fill"
                     visible: !root.readOnly
                     enabled: !root.busy && !root.editMode && !!root.revision
                     onTriggered: {
-                        root.aiOpen = true
-                        root.run("fill")
+                        root.askInputOpen = false
+                        root.run("fill", { scope: root.fillScope })
                     }
+                }
+                HeaderAction {
+                    actionIcon: "undo"
+                    label: qsTr("Undo")
+                    visible: root.canUndo
+                    enabled: !root.busy && !root.editMode
+                    onTriggered: root.run("undo")
                 }
                 HeaderAction {
                     actionIcon: root.editMode ? "save" : "edit"
@@ -607,7 +729,9 @@ Rectangle {
             id: aiPanel
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.min(330, aiColumn.implicitHeight + 16) : 0
-            visible: root.aiOpen && !root.editMode
+            visible: root.aiOpen && !root.editMode && root.aiHasContent
+            opacity: root.busy && root.pending.action === "fill" ? 0.55 : 1
+            Behavior on opacity { NumberAnimation { duration: 120 } }
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
             border.width: 1
@@ -627,25 +751,12 @@ Rectangle {
                 id: aiColumn
                 width: parent.width
                 spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("Ask about this lesson")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.label.small
-                    }
-                    HeaderAction {
-                        actionIcon: "close"
-                        label: qsTr("Close")
-                        onTriggered: root.aiOpen = false
-                    }
-                }
                 TextArea {
                     id: questionInput
+                    visible: root.askInputOpen
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 60
-                    placeholderText: qsTr("Ask about this lesson or request a change…")
+                    Layout.preferredHeight: root._askInputHeight
+                    placeholderText: qsTr("Ask about this lesson…")
                     color: Colours.palette.m3onSurface
                     wrapMode: TextEdit.Wrap
                     font: Tokens.font.body.small
@@ -653,16 +764,57 @@ Rectangle {
                         radius: Tokens.rounding.small
                         color: Colours.palette.m3surfaceContainerLow
                         border.width: 1
-                        border.color: Colours.palette.m3outlineVariant
+                        border.color: questionInput.activeFocus ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+                    }
+                    onContentHeightChanged: root._askInputHeight = Math.min(72, Math.max(34, contentHeight + 14))
+                    onTextChanged: if (!text.length) root._askInputHeight = 34
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Escape) {
+                            root.askInputOpen = false
+                            if (!root.aiHasContent)
+                                root.aiOpen = false
+                            event.accepted = true;
+                            return;
+                        }
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                && !(event.modifiers & Qt.ShiftModifier)) {
+                            if (!root.busy && questionInput.text.trim())
+                                root.run("ask", { question: questionInput.text })
+                            event.accepted = true;
+                        }
                     }
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     CompactButton {
+                        visible: root.askInputOpen
                         text: root.busy ? qsTr("Thinking…") : qsTr("Ask")
                         type: ButtonBase.Tonal
                         enabled: !root.busy && !!questionInput.text.trim()
                         onClicked: root.run("ask", { question: questionInput.text })
+                    }
+                    CompactButton {
+                        visible: root.askInputOpen
+                        text: qsTr("Close")
+                        type: ButtonBase.Text
+                        onClicked: {
+                            root.askInputOpen = false
+                            root.aiOpen = false
+                        }
+                    }
+                    CompactButton {
+                        visible: !root.askInputOpen && (!!root.answer || root.suggestions.length > 0)
+                        text: qsTr("Ask a follow-up…")
+                        type: ButtonBase.Text
+                        enabled: !root.busy
+                        onClicked: {
+                            root.askInputOpen = true
+                            root.aiOpen = true
+                            Qt.callLater(() => {
+                                questionInput.forceActiveFocus()
+                                questionInput.cursorPosition = questionInput.length
+                            })
+                        }
                     }
                     Item { Layout.fillWidth: true }
                     CompactButton {
@@ -670,14 +822,7 @@ Rectangle {
                         text: qsTr("Accept all (%1)").arg(root.suggestions.length)
                         type: ButtonBase.Text
                         enabled: !root.busy
-                        onClicked: root.run("accept-all", { request_id: root.requestId })
-                    }
-                    CompactButton {
-                        visible: root.canUndo
-                        text: qsTr("Undo")
-                        type: ButtonBase.Text
-                        enabled: !root.busy
-                        onClicked: root.run("undo")
+                        onClicked: root.run("accept-all", {})
                     }
                 }
                 Rectangle {
@@ -695,16 +840,49 @@ Rectangle {
                         spacing: 5
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 6
                             StyledText {
                                 Layout.fillWidth: true
                                 text: qsTr("Answer")
                                 color: Colours.palette.m3primary
                                 font: Tokens.font.label.small
                             }
-                            HeaderAction {
-                                actionIcon: "close"
-                                label: qsTr("Dismiss")
-                                onTriggered: root.answer = ""
+                            CompactButton {
+                                visible: !root.readOnly
+                                text: qsTr("Make a note")
+                                type: ButtonBase.Text
+                                enabled: !root.busy && !!root.answer
+                                onClicked: root.run("stage-answer", { id: root.lessonId, answer: root.answer })
+                            }
+                            Item {
+                                implicitWidth: 18
+                                implicitHeight: 18
+                                MaterialIcon {
+                                    anchors.centerIn: parent
+                                    text: "content_copy"
+                                    color: Colours.palette.m3onSurfaceVariant
+                                    fontStyle: Tokens.font.icon.size(12).build()
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Quickshell.clipboardText = root.answer
+                                }
+                            }
+                            Item {
+                                implicitWidth: 18
+                                implicitHeight: 18
+                                MaterialIcon {
+                                    anchors.centerIn: parent
+                                    text: "close"
+                                    color: Colours.palette.m3onSurfaceVariant
+                                    fontStyle: Tokens.font.icon.size(12).build()
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.clearAnswer()
+                                }
                             }
                         }
                         SelectableText {
@@ -716,67 +894,113 @@ Rectangle {
                     }
                 }
                 Repeater {
-                    model: root.suggestions
-                    delegate: Rectangle {
-                        id: suggestionCard
+                    model: root.suggestionGroups
+                    delegate: ColumnLayout {
+                        id: suggestionGroup
                         required property var modelData
                         Layout.fillWidth: true
-                        implicitHeight: suggestionColumn.implicitHeight + 16
-                        radius: Tokens.rounding.small
-                        color: Colours.palette.m3surfaceContainerLow
-                        border.width: 1
-                        border.color: Colours.palette.m3outlineVariant
-                        ColumnLayout {
-                            id: suggestionColumn
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 8
-                            spacing: 5
-                            StyledText {
+                        spacing: 6
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: suggestionGroup.modelData.label + " (" + suggestionGroup.modelData.items.length + ")"
+                            color: Colours.palette.m3onSurfaceVariant
+                            font: Tokens.font.label.small
+                        }
+                        Repeater {
+                            model: suggestionGroup.modelData.items
+                            delegate: Rectangle {
+                                id: suggestionCard
+                                required property var modelData
+                                property bool expanded: false
+                                readonly property var diffLines: root.buildSuggestionDiff(suggestionCard.modelData)
+                                readonly property bool collapsible: diffLines.length > 6
+                                readonly property var visibleDiffLines: collapsible && !expanded ? diffLines.slice(0, 6) : diffLines
                                 Layout.fillWidth: true
-                                text: (suggestionCard.modelData.action === "new_lesson"
-                                    ? qsTr("NEW SUBCONCEPT") : suggestionCard.modelData.action.toUpperCase()) + " · "
-                                    + (suggestionCard.modelData.heading || qsTr("End of lesson"))
-                                color: Colours.palette.m3primary
-                                font: Tokens.font.label.small
-                            }
-                            SelectableText {
-                                Layout.fillWidth: true
-                                visible: !!suggestionCard.modelData.before
-                                text: qsTr("Before: ") + suggestionCard.modelData.before
-                                color: Colours.palette.m3onSurfaceVariant
-                                font: Tokens.font.mono.small
-                            }
-                            SelectableText {
-                                Layout.fillWidth: true
-                                visible: !!suggestionCard.modelData.after
-                                text: qsTr("After: ") + suggestionCard.modelData.after
-                                color: Colours.palette.m3onSurface
-                                font: Tokens.font.mono.small
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: suggestionCard.modelData.reason || ""
-                                color: Colours.palette.m3onSurfaceVariant
-                                font: Tokens.font.body.small
-                                wrapMode: Text.WordWrap
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Item { Layout.fillWidth: true }
-                                CompactButton {
-                                    text: qsTr("Dismiss")
-                                    type: ButtonBase.Text
-                                    enabled: !root.busy
-                                    onClicked: root.run("dismiss", { suggestion_id: suggestionCard.modelData.id })
-                                }
-                                CompactButton {
-                                    text: suggestionCard.modelData.action === "new_lesson" ? qsTr("Create lesson")
-                                        : (suggestionCard.modelData.action === "add" ? qsTr("Append to .md") : qsTr("Apply change"))
-                                    type: ButtonBase.Tonal
-                                    enabled: !root.busy
-                                    onClicked: root.run("accept", { suggestion_id: suggestionCard.modelData.id })
+                                implicitHeight: suggestionColumn.implicitHeight + 16
+                                radius: Tokens.rounding.small
+                                color: Colours.palette.m3surfaceContainerLow
+                                border.width: 1
+                                border.color: Colours.palette.m3outlineVariant
+                                ColumnLayout {
+                                    id: suggestionColumn
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 8
+                                    spacing: 5
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: (suggestionCard.modelData.action === "new_lesson"
+                                            ? qsTr("NEW SUBCONCEPT") : suggestionCard.modelData.action.toUpperCase()) + " · "
+                                            + (suggestionCard.modelData.heading || qsTr("End of lesson"))
+                                        color: Colours.palette.m3primary
+                                        font: Tokens.font.label.small
+                                    }
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        visible: suggestionCard.diffLines.length > 0
+                                        implicitHeight: diffColumn.implicitHeight + 8
+                                        radius: Tokens.rounding.small
+                                        color: Colours.palette.m3surface
+                                        Column {
+                                            id: diffColumn
+                                            x: 6
+                                            y: 4
+                                            width: parent.width - 12
+                                            spacing: 1
+                                            Repeater {
+                                                model: suggestionCard.visibleDiffLines
+                                                delegate: Rectangle {
+                                                    required property var modelData
+                                                    width: diffColumn.width
+                                                    implicitHeight: diffLine.implicitHeight + 2
+                                                    color: modelData.kind === "added" ? Qt.alpha(Colours.palette.m3primary, 0.14)
+                                                        : (modelData.kind === "removed" ? Qt.alpha(Colours.palette.m3error, 0.14) : "transparent")
+                                                    StyledText {
+                                                        id: diffLine
+                                                        x: 3
+                                                        width: parent.width - 6
+                                                        text: (modelData.kind === "added" ? "+ " : (modelData.kind === "removed" ? "- " : "  "))
+                                                            + (modelData.text.length > 0 ? modelData.text : " ")
+                                                        color: modelData.kind === "removed" ? Colours.palette.m3error : Colours.palette.m3onSurface
+                                                        font: Tokens.font.mono.small
+                                                        wrapMode: Text.Wrap
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    CompactButton {
+                                        Layout.alignment: Qt.AlignLeft
+                                        visible: suggestionCard.collapsible
+                                        text: suggestionCard.expanded ? qsTr("Show less") : qsTr("Show all (%1 lines)").arg(suggestionCard.diffLines.length)
+                                        type: ButtonBase.Text
+                                        onClicked: suggestionCard.expanded = !suggestionCard.expanded
+                                    }
+                                    StyledText {
+                                        Layout.fillWidth: true
+                                        text: suggestionCard.modelData.reason || ""
+                                        color: Colours.palette.m3onSurfaceVariant
+                                        font: Tokens.font.body.small
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Item { Layout.fillWidth: true }
+                                        CompactButton {
+                                            text: qsTr("Dismiss")
+                                            type: ButtonBase.Text
+                                            enabled: !root.busy
+                                            onClicked: root.run("dismiss", { suggestion_id: suggestionCard.modelData.id })
+                                        }
+                                        CompactButton {
+                                            text: suggestionCard.modelData.action === "new_lesson" ? qsTr("Create lesson")
+                                                : (suggestionCard.modelData.action === "add" ? qsTr("Append to .md") : qsTr("Apply change"))
+                                            type: ButtonBase.Tonal
+                                            enabled: !root.busy
+                                            onClicked: root.run("accept", { suggestion_id: suggestionCard.modelData.id })
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1177,6 +1401,23 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    Keys.onPressed: event => {
+        if (!root.aiOpen || root.busy || root.editMode || root.suggestions.length === 0)
+            return;
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                && (event.modifiers & Qt.ControlModifier)) {
+            root.run("accept-all", {});
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Return && (event.modifiers & Qt.AltModifier)) {
+            root.run("accept", { suggestion_id: root.suggestions[0].id });
+            event.accepted = true;
+        } else if ((event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)
+                && (event.modifiers & Qt.ControlModifier)) {
+            root.run("dismiss", { suggestion_id: root.suggestions[0].id });
+            event.accepted = true;
         }
     }
 
