@@ -29,8 +29,31 @@ Item {
     property string errorMessage: ""
     property var request: ({})
     property bool reloadQueued: false
-    // Smart-topic state: set when user submits a topic that already exists
-    property string existingTopic: ""
+    // Smart request state: one input for questions, additions, and new topics.
+    property int submitSeq: 0
+    property string activeRequestId: ""
+    property string submitState: "idle"
+    property var candidates: []
+    property string suggestedAction: ""
+    property string inputError: ""
+    property string smartMessage: ""
+    readonly property bool smartBarVisible: root.inputError.length > 0
+        || root.smartMessage.length > 0 || root.candidates.length > 0
+        || root.suggestedAction.length > 0
+        || root.submitState === "submitting"
+    readonly property string smartStatusText: {
+        if (root.inputError.length > 0)
+            return root.inputError;
+        if (root.submitState === "submitting")
+            return qsTr("Thinking…");
+        if (root.smartMessage.length > 0)
+            return root.smartMessage;
+        if (root.suggestedAction === "propose_additions")
+            return qsTr("Topic exists — propose additions?");
+        if (root.suggestedAction === "create_course" && root.candidates.length === 0)
+            return qsTr("No matching notes. Create a new course?");
+        return "";
+    }
     readonly property var topics: {
         const names = [];
         for (const item of root.lessons)
@@ -82,11 +105,25 @@ Item {
 
     onQueryChanged: searchDebounce.restart()
 
-    function selectTopic(topic): void {
+    function selectTopic(topic, preserveInput): void {
         root.selectedTopic = topic;
         root.selectedLessonId = "";
         root.selectedSection = "";
-        root.existingTopic = "";
+        if (!preserveInput) {
+            root.candidates = [];
+            root.suggestedAction = "";
+            root.inputError = "";
+            root.smartMessage = "";
+        }
+    }
+
+    function clearGenerateInput(): void {
+        generateText.text = "";
+        root.generateOpen = false;
+        root.inputError = "";
+        root.smartMessage = "";
+        root.candidates = [];
+        root.suggestedAction = "";
     }
 
     function openLesson(id, section = ""): void {
@@ -144,52 +181,146 @@ Item {
     }
 
     function submitTopic(): void {
-        const topic = generateText.text.trim();
-        if (!topic) return;
-        // If topic already exists locally, route to suggest-additions instead of generating
-        const existing = root.topics.find(t => t.toLowerCase() === topic.toLowerCase());
-        if (existing) {
-            root.existingTopic = existing;
-            root.selectTopic(existing);
-            root.run("suggest-additions", { topic: existing });
+        root.submitTopicWith("auto", root.selectedTopic, root.selectedLessonId);
+    }
+
+    function submitTopicWith(modeHint, topic, lessonId): void {
+        if (indexProcess.running)
             return;
+        const text = generateText.text.trim();
+        if (!text)
+            return;
+        root.submitSeq += 1;
+        root.activeRequestId = "req_" + root.submitSeq + "_" + Date.now();
+        root.inputError = "";
+        root.smartMessage = "";
+        root.candidates = [];
+        root.suggestedAction = "";
+        root.submitState = "submitting";
+        root.generateOpen = true;
+        root.run("smart-request", {
+            request_id: root.activeRequestId,
+            text: text,
+            selected_topic: topic || "",
+            selected_lesson_id: lessonId || "",
+            mode_hint: modeHint || "auto"
+        });
+    }
+
+    function pickCandidate(candidate): void {
+        if (!candidate)
+            return;
+        const text = generateText.text.trim();
+        const question = /\?$/.test(text)
+            || /^(what|how|why|when|where|which|who|can|could|does|do|is|are|was|were|should|explain|describe|compare|tell me|give me|list|show me)\b/i.test(text);
+        const mutation = /(^|\s)(add|append|expand|extend|include|cover|update|merge|fix|improve|insert)\b/i.test(text);
+        if (question) {
+            root.submitTopicWith("ask", candidate.topic, candidate.lesson_id);
+        } else if (mutation) {
+            root.submitTopicWith("propose_additions", candidate.topic, candidate.lesson_id);
+        } else {
+            root.selectTopic(candidate.topic, true);
+            if (candidate.lesson_id)
+                root.openLesson(candidate.lesson_id);
+            root.clearGenerateInput();
         }
-        root.existingTopic = "";
-        root.run("generate", { topic: topic });
+    }
+
+    function handleSmartResult(result): void {
+        const status = result.status || "";
+        root.inputError = "";
+        root.smartMessage = result.message || "";
+        if (status === "answered") {
+            const lessonId = result.lesson_id || result.target_lesson_id || "";
+            root.candidates = [];
+            root.suggestedAction = "";
+            if (result.topic)
+                root.selectTopic(result.topic, true);
+            if (lessonId)
+                root.openLesson(lessonId);
+            if (lessonId) {
+                lessonView.applyReview({
+                    lessonId: lessonId,
+                    question: result.question || generateText.text.trim(),
+                    answer: result.answer || "",
+                    requestId: result.request_id || "",
+                    suggestions: result.suggestions || []
+                });
+            }
+            root.clearGenerateInput();
+        } else if (status === "proposed") {
+            const lessonId = result.target_lesson_id || result.lesson_id || "";
+            root.candidates = [];
+            root.suggestedAction = "";
+            if (result.topic)
+                root.selectTopic(result.topic, true);
+            if (lessonId)
+                root.openLesson(lessonId);
+            if (lessonId) {
+                lessonView.applyReview({
+                    lessonId: lessonId,
+                    question: result.question || generateText.text.trim(),
+                    answer: result.answer || "",
+                    requestId: result.request_id || "",
+                    suggestions: result.suggestions || []
+                });
+            }
+            root.clearGenerateInput();
+        } else if (status === "existing_topic") {
+            const lessonId = result.target_lesson_id || result.lesson_id || "";
+            root.candidates = [];
+            root.suggestedAction = "propose_additions";
+            if (result.topic)
+                root.selectTopic(result.topic, true);
+            if (lessonId)
+                root.openLesson(lessonId);
+            root.generateOpen = true;
+        } else if (status === "created") {
+            const lessonId = result.lesson_id || "";
+            root.candidates = [];
+            root.suggestedAction = "";
+            if (result.topic)
+                root.selectTopic(result.topic, true);
+            if (lessonId)
+                root.openLesson(lessonId);
+            root.clearGenerateInput();
+        } else if (status === "ambiguous") {
+            root.candidates = result.candidates || [];
+            root.suggestedAction = "create_course";
+            root.generateOpen = true;
+        } else if (status === "read_only") {
+            root.candidates = [];
+            root.suggestedAction = "create_course";
+            root.inputError = result.message || qsTr("This topic is read-only.");
+            root.generateOpen = true;
+        } else {
+            root.inputError = result.message || qsTr("The request did not produce a result.");
+        }
     }
 
     function finish(text): void {
         try {
             const result = JSON.parse(text);
+            if (result.request_id && result.request_id !== root.activeRequestId)
+                return;
+            if (root.request.action === "smart-request")
+                root.submitState = "idle";
             if (!result.success) {
-                root.errorMessage = result.error || qsTr("The lesson action failed.");
+                if (root.request.action === "smart-request") {
+                    root.inputError = result.error || qsTr("The lesson action failed.");
+                    root.generateOpen = true;
+                } else {
+                    root.errorMessage = result.error || qsTr("The lesson action failed.");
+                }
             } else {
-                root.lessons = result.lessons || [];
+                if (Array.isArray(result.lessons))
+                    root.lessons = result.lessons;
                 if (root.request.action === "delete-lesson" || root.request.action === "delete-topic") {
                     root.pendingDeleteLessonId = "";
                     root.pendingDeleteTopic = "";
                 }
-                if (root.request.action === "generate") {
-                    if (result.action === "exists") {
-                        root.existingTopic = result.topic || "";
-                        if (root.existingTopic)
-                            root.selectTopic(root.existingTopic);
-                        generateText.text = "";
-                        root.generateOpen = true;
-                    } else {
-                        generateText.text = "";
-                        root.generateOpen = false;
-                        root.existingTopic = "";
-                        root.selectTopic(root.lessons.find(item => item.id === result.lesson_id)?.topic || "");
-                    }
-                } else if (root.request.action === "suggest-additions") {
-                    generateText.text = "";
-                    root.generateOpen = false;
-                    root.existingTopic = "";
-                    if (result.topic)
-                        root.selectTopic(result.topic);
-                    if (result.lesson_id)
-                        root.openLesson(result.lesson_id);
+                if (root.request.action === "smart-request") {
+                    root.handleSmartResult(result);
                 } else if (!root.selectedTopic || !root.topics.includes(root.selectedTopic)) {
                     root.selectTopic(root.visibleTopics[0] || root.topics[0] || "");
                 } else if (root.selectedLessonId && !root.selectedLesson) {
@@ -197,7 +328,12 @@ Item {
                 }
             }
         } catch (error) {
-            root.errorMessage = qsTr("The lesson index returned an invalid response.");
+            if (root.request.action === "smart-request") {
+                root.submitState = "idle";
+                root.inputError = qsTr("The lesson index returned an invalid response.");
+            } else {
+                root.errorMessage = qsTr("The lesson index returned an invalid response.");
+            }
         }
         if (root.reloadQueued) {
             root.reloadQueued = false;
@@ -271,10 +407,16 @@ Item {
     }
     onSelectedLessonIdChanged: root.pendingDeleteLessonId = ""
     onVisibleChanged: {
+        root.submitSeq += 1;
+        root.activeRequestId = "";
+        root.submitState = "idle";
         if (visible) {
             root.generateOpen = false;
             generateText.text = "";
-            root.existingTopic = "";
+            root.candidates = [];
+            root.suggestedAction = "";
+            root.inputError = "";
+            root.smartMessage = "";
             root.run("list");
             root.forceActiveFocus();
         }
@@ -311,14 +453,17 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: 48
+            height: root.smartBarVisible ? 82 : 48
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
                 onPressed: root.moveRequested()
             }
             RowLayout {
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 48
                 anchors.leftMargin: 10
                 anchors.rightMargin: 8
                 spacing: 8
@@ -421,20 +566,25 @@ Item {
                     type: ButtonBase.Text
                     font: Tokens.font.icon.small
                     onClicked: {
+                        root.inputError = "";
+                        root.smartMessage = "";
+                        root.candidates = [];
+                        root.suggestedAction = "";
                         root.generateOpen = true;
-                        root.existingTopic = "";
                         Qt.callLater(() => generateText.forceActiveFocus());
                     }
                 }
                 Rectangle {
                     id: generateInput
                     visible: root.generateOpen
-                    Layout.preferredWidth: 175
+                    Layout.preferredWidth: 250
                     Layout.preferredHeight: 31
                     radius: 7
                     color: Colours.palette.m3surface
                     border.width: 1
-                    border.color: generateText.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
+                    border.color: root.inputError.length > 0
+                        ? Colours.palette.m3error
+                        : (generateText.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.55))
                     opacity: indexProcess.running ? 0.65 : 1
                     MaterialIcon {
                         id: generateIcon
@@ -465,19 +615,28 @@ Item {
                         selectByMouse: true
                         clip: true
                         enabled: !indexProcess.running
+                        onTextEdited: {
+                            root.inputError = "";
+                            root.smartMessage = "";
+                            root.candidates = [];
+                            root.suggestedAction = "";
+                        }
                         onEditingFinished: {
                             if (!text.trim() && !indexProcess.running)
                                 root.generateOpen = false;
                         }
-                        onAccepted: root.submitTopic()
+                        onAccepted: {
+                            if (!indexProcess.running)
+                                root.submitTopic();
+                        }
                     }
                     StyledText {
                         anchors.left: generateText.left
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !generateText.text && (!generateText.activeFocus || indexProcess.running)
                         text: indexProcess.running
-                            ? (root.existingTopic ? qsTr("Suggesting additions…") : qsTr("Generating…"))
-                            : (root.existingTopic ? qsTr("Suggest additions…") : qsTr("AI generate topic…"))
+                            ? qsTr("Thinking…")
+                            : (root.suggestedAction === "propose_additions" ? qsTr("Propose additions…") : qsTr("Ask about notes or add a topic…"))
                         color: Colours.palette.m3onSurfaceVariant
                         font: Qt.font({
                             family: Tokens.font.body.small.family,
@@ -552,6 +711,93 @@ Item {
                             pixelSize: 10,
                             weight: Tokens.font.label.small.weight
                         })
+                    }
+                }
+            }
+            RowLayout {
+                id: smartBar
+                visible: root.smartBarVisible
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.topMargin: 48
+                anchors.leftMargin: 10
+                anchors.rightMargin: 8
+                height: 34
+                spacing: 6
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    text: root.smartStatusText
+                    color: root.inputError.length > 0 ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.small
+                    elide: Text.ElideRight
+                }
+                Row {
+                    spacing: 5
+                    Repeater {
+                        model: root.candidates
+                        delegate: Rectangle {
+                            id: candidateChip
+                            required property var modelData
+                            implicitWidth: candidateLabel.implicitWidth + 16
+                            implicitHeight: 24
+                            radius: 6
+                            color: Colours.palette.m3surfaceContainerHigh
+                            border.width: 1
+                            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
+                            StyledText {
+                                id: candidateLabel
+                                anchors.centerIn: parent
+                                text: (candidateChip.modelData.topic || "")
+                                    + (candidateChip.modelData.subconcept ? " · " + candidateChip.modelData.subconcept : "")
+                                color: Colours.palette.m3onSurface
+                                font: Tokens.font.label.small
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.pickCandidate(candidateChip.modelData)
+                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: root.suggestedAction === "propose_additions"
+                        implicitWidth: proposeLabel.implicitWidth + 16
+                        implicitHeight: 24
+                        radius: 6
+                        color: Colours.palette.m3secondaryContainer
+                        StyledText {
+                            id: proposeLabel
+                            anchors.centerIn: parent
+                            text: qsTr("Propose additions")
+                            color: Colours.palette.m3onSecondaryContainer
+                            font: Tokens.font.label.small
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.submitTopicWith("propose_additions", root.selectedTopic, root.selectedLessonId)
+                        }
+                    }
+                    Rectangle {
+                        visible: root.suggestedAction === "create_course"
+                        implicitWidth: createLabel.implicitWidth + 16
+                        implicitHeight: 24
+                        radius: 6
+                        color: Colours.palette.m3surfaceContainerHigh
+                        StyledText {
+                            id: createLabel
+                            anchors.centerIn: parent
+                            text: qsTr("Create new course")
+                            color: Colours.palette.m3onSurface
+                            font: Tokens.font.label.small
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.submitTopicWith("create_course", "", "")
+                        }
                     }
                 }
             }
@@ -890,7 +1136,10 @@ Item {
             if (generateText.activeFocus) {
                 generateText.text = "";
                 root.generateOpen = false;
-                root.existingTopic = "";
+                root.candidates = [];
+                root.suggestedAction = "";
+                root.inputError = "";
+                root.smartMessage = "";
                 root.forceActiveFocus();
             } else if (searchText.activeFocus) {
                 root.forceActiveFocus();
