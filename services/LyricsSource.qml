@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Mpris
 import Caelestia.Services
 import "../utils/scripts/lyrics.js" as Logic
@@ -69,7 +70,7 @@ Singleton {
     }
 
     // [{ time, text }] for the chosen provider; "" text marks an instrumental gap.
-    readonly property var lines: {
+    readonly property var originalLines: {
         if (root.provider === "better")
             return Logic.scaleLines(BetterLyrics.lines, BetterLyrics.timingScale);
         if (root.provider === "shell") {
@@ -86,8 +87,45 @@ Singleton {
         }
         return [];
     }
+    readonly property string originalPlainText: root.status === "plain" ? BetterLyrics.plainText : ""
+
+    // --- AI translation (Arabic only) ---
+    property bool showTranslation: false
+    property bool translating: false
+    property string translationError: ""
+    property int _translateSerial: 0
+    property string _translateTrackKey: ""
+    property var _translatePayload: ({})
+    readonly property var translations: BetterLyrics.translations || ({})
+    readonly property string translationLanguage: "ar"
+    readonly property var currentTranslation: {
+        const list = root.translations[root.translationLanguage];
+        return Array.isArray(list) ? list : null;
+    }
+    readonly property bool hasTranslation: {
+        const list = root.currentTranslation;
+        if (!list || list.length === 0)
+            return false;
+        if (root.status === "synced")
+            return list.length === root.originalLines.length;
+        if (root.status === "plain")
+            return list.length === root.originalPlainText.split(/\r?\n/).length;
+        return false;
+    }
+    readonly property bool translationActive: root.showTranslation && root.hasTranslation
+    readonly property var lines: root.originalLines
     readonly property var texts: root.lines.map(l => l.text)
-    readonly property string plainText: root.status === "plain" ? BetterLyrics.plainText : ""
+    readonly property string plainText: root.originalPlainText
+
+    function translationForIndex(index: int): string {
+        if (!root.translationActive || root.status !== "synced" || index < 0)
+            return "";
+        const list = root.currentTranslation;
+        if (!list || index >= list.length)
+            return "";
+        const value = list[index];
+        return typeof value === "string" ? value : "";
+    }
     readonly property bool approximate: root.provider === "better" && BetterLyrics.approximate
     readonly property var matchInfo: root.provider === "better" ? BetterLyrics.matchInfo : null
     readonly property string sourceLabel: root.provider === "better" ? BetterLyrics.source : (root.provider === "shell" ? "Shell lyrics" : (root.status === "plain" ? BetterLyrics.source : ""))
@@ -153,6 +191,87 @@ Singleton {
         BetterLyrics.persistTimingScale();
     }
 
+    function toggleTranslation(): void {
+        if (root.translating)
+            return;
+        if (root.hasTranslation) {
+            root.showTranslation = !root.showTranslation;
+            return;
+        }
+        root.requestTranslation();
+    }
+
+    function _cancelTranslation(): void {
+        if (!root.translating && !translateProc.running)
+            return;
+        root._translateSerial += 1;
+        root.translating = false;
+        if (translateProc.running)
+            translateProc.running = false;
+    }
+
+    function requestTranslation(): void {
+        if (root.translating)
+            return;
+        if (root.status !== "synced" && root.status !== "plain")
+            return;
+        const sourceLines = root.status === "synced"
+            ? root.originalLines.map(line => String(line.text || ""))
+            : root.originalPlainText.split(/\r?\n/);
+        if (!sourceLines.some(line => line.trim().length > 0)) {
+            root.translationError = qsTr("No lyrics text to translate.");
+            return;
+        }
+        root._translateSerial += 1;
+        root._translateTrackKey = BetterLyrics.trackKey;
+        root.showTranslation = false;
+        root.translating = true;
+        root.translationError = "";
+        root._translatePayload = {
+            artist: BetterLyrics.trackArtist,
+            title: BetterLyrics.trackTitle,
+            album: BetterLyrics.trackAlbum,
+            language: "ar",
+            language_label: "Arabic",
+            lines: sourceLines
+        };
+        translateProc.serial = root._translateSerial;
+        translateProc.raw = "";
+        translateProc.command = ["python3", Quickshell.shellPath("scripts/lyrics_translate.py"), "translate"];
+        translateProc.stdinEnabled = true;
+        translateProc.running = true;
+    }
+
+    function _onTranslationFinished(code: int, text: string, serial: int): void {
+        if (serial !== root._translateSerial)
+            return;
+        root.translating = false;
+        let result = null;
+        try {
+            result = JSON.parse(String(text || "").trim());
+        } catch (e) {}
+        if (code !== 0 || !result || result.status !== "ok" || !Array.isArray(result.lines)) {
+            root.showTranslation = false;
+            root.translationError = (result && (result.message || result.error)) || qsTr("Lyrics translation failed.");
+            return;
+        }
+        if (BetterLyrics.trackKey !== root._translateTrackKey)
+            return;
+        const expected = root._translatePayload.lines ? root._translatePayload.lines.length : 0;
+        if (result.lines.length !== expected) {
+            root.showTranslation = false;
+            root.translationError = qsTr("The AI returned an incomplete translation.");
+            return;
+        }
+        if (!BetterLyrics.saveTranslation("ar", result.lines)) {
+            root.showTranslation = false;
+            root.translationError = qsTr("Could not save the translation.");
+            return;
+        }
+        root.translationError = "";
+        root.showTranslation = true;
+    }
+
     // --- Track sync: the only place that tells the providers what is playing. ---
 
     property string syncedKey: ""
@@ -162,6 +281,8 @@ Singleton {
         const title = p ? String(p.trackTitle ?? "") : "";
         if (!p || title.length === 0) {
             if (root.syncedKey !== "") {
+                root._cancelTranslation();
+                root.translationError = "";
                 root.syncedKey = "";
                 BetterLyrics.clearTrack();
                 Lyrics.clearTrack();
@@ -174,6 +295,8 @@ Singleton {
         const key = BetterLyrics.makeKey(artist, title, album, duration);
         if (key === root.syncedKey)
             return;
+        root._cancelTranslation();
+        root.translationError = "";
         root.syncedKey = key;
         BetterLyrics.setTrack(artist, title, album, duration);
         // The C++ service debounces loading; clear its old lines now so a new track cannot
@@ -193,6 +316,25 @@ Singleton {
 
     onPlayerChanged: syncDebounce.restart()
     Component.onCompleted: root.syncTrack()
+
+    Process {
+        id: translateProc
+        property int serial: -1
+        property string raw: ""
+        stdinEnabled: true
+        onStarted: {
+            write(JSON.stringify(root._translatePayload) + "\n");
+            stdinEnabled = false;
+        }
+        stdout: SplitParser {
+            onRead: data => translateProc.raw += data
+        }
+        onExited: exitCode => {
+            const out = translateProc.raw;
+            translateProc.raw = "";
+            root._onTranslationFinished(exitCode, out, translateProc.serial);
+        }
+    }
 
     Connections {
         target: root.player

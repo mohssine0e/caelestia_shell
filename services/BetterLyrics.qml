@@ -47,6 +47,8 @@ Singleton {
     property var matchInfo: null
     property string error: ""
     property string source: ""
+    // Saved line-aligned translations keyed by language code, e.g. { ar: ["...", ...] }.
+    property var translations: ({})
 
     property int requestSerial: 0
     property var activeXhr: null
@@ -94,6 +96,37 @@ Singleton {
             scale_locked: true
         });
         root.queuePersistentCacheWrite("scale", payload);
+    }
+
+    function unpackTranslations(value): var {
+        const out = ({});
+        if (!value || typeof value !== "object")
+            return out;
+        for (const language in value) {
+            const entry = value[language];
+            const lines = entry && Array.isArray(entry.lines) ? entry.lines : (Array.isArray(entry) ? entry : null);
+            if (!lines || lines.length === 0)
+                continue;
+            out[language] = lines.map(line => String(line === undefined || line === null ? "" : line));
+        }
+        return out;
+    }
+
+    function saveTranslation(language: string, lines: var): bool {
+        const lang = String(language || "").trim().toLowerCase();
+        if (!lang || root.trackTitle.length === 0 || !Array.isArray(lines) || lines.length === 0)
+            return false;
+        const cleaned = lines.map(line => String(line === undefined || line === null ? "" : line));
+        const updated = Object.assign({}, root.translations);
+        updated[lang] = cleaned;
+        root.translations = updated;
+        const cached = Object.assign({}, root.cache[root.trackKey] || {}, { translations: updated });
+        root.cache[root.trackKey] = cached;
+        root.queuePersistentCacheWrite("put-translation", Object.assign(root.cacheMetadata(), {
+            language: lang,
+            lines: cleaned
+        }));
+        return true;
     }
 
     function queuePersistentCacheWrite(action: string, payload: var): void {
@@ -149,11 +182,13 @@ Singleton {
                 const scale = Number(result.timing_scale);
                 root.timingScale = isFinite(scale) && scale > 0 ? Math.min(1.5, Math.max(0.65, scale)) : 1.0;
                 root.timingScaleLocked = result.scale_locked === true;
+                root.translations = root.unpackTranslations(result.translations);
             }
             if (result && result.status === "hit" && result.state) {
                 const state = Object.assign({}, result.state, {
                     timingScale: root.timingScale,
-                    timingScaleLocked: root.timingScaleLocked
+                    timingScaleLocked: root.timingScaleLocked,
+                    translations: root.translations
                 });
                 const cached = root.cache;
                 cached[root.trackKey] = state;
@@ -227,11 +262,13 @@ Singleton {
         root.trackDuration = d;
         root.trackKey = key;
         root.error = "";
+        root.translations = ({});
 
         const cached = root.cache[key];
         if (cached) {
             root.timingScale = Number(cached.timingScale) > 0 ? Number(cached.timingScale) : 1.0;
             root.timingScaleLocked = cached.timingScaleLocked === true;
+            root.translations = root.unpackTranslations(cached.translations || {});
             root.applyState(cached);
             return;
         }
@@ -262,6 +299,7 @@ Singleton {
         root.timingScale = 1.0;
         root.timingScaleLocked = false;
         root.error = "";
+        root.translations = ({});
         root.applyState({
             "status": "idle",
             "lines": [],
@@ -431,7 +469,8 @@ Singleton {
             root.timingScale = Math.min(1.5, Math.max(0.65, scale));
         const savedState = Object.assign({}, state, {
             timingScale: root.timingScale,
-            timingScaleLocked: root.timingScaleLocked
+            timingScaleLocked: root.timingScaleLocked,
+            translations: root.translations
         });
         root.applyState(savedState);
         root.error = state.status === "none" ? (state.reason || "No lyrics found") : "";
