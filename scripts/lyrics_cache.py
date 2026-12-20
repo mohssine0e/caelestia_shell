@@ -73,6 +73,34 @@ def _scale(value: Any) -> float:
     return min(1.5, max(0.65, scale)) if math.isfinite(scale) else 1.0
 
 
+def _clean_translations(value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for language, entry in value.items():
+        if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,8})*", language):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        lines = entry.get("lines")
+        if not isinstance(lines, list) or not 0 < len(lines) <= MAX_LINES:
+            continue
+        clean_lines: list[str] = []
+        valid = True
+        for line in lines:
+            if not isinstance(line, str) or len(line) > 5000:
+                valid = False
+                break
+            clean_lines.append(line)
+        if not valid or not any(line.strip() for line in clean_lines):
+            continue
+        result[language.lower()] = {
+            "lines": clean_lines,
+            "updated_at": str(entry.get("updated_at") or ""),
+        }
+    return result
+
+
 def _clean_state(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict) or value.get("status") not in {"synced", "plain", "instrumental"}:
         return None
@@ -117,12 +145,14 @@ def handle(action: str, payload: dict[str, Any]) -> dict[str, Any]:
     path = _path(payload)
     record = _read(path)
     if action == "get":
-        state = record.get("state")
-        if _clean_state(state) is None and not record:
-            return {"status": "miss", "timing_scale": 1.0}
+        state = _clean_state(record.get("state"))
+        translations = _clean_translations(record.get("translations"))
+        if state is None and not translations and not record:
+            return {"status": "miss", "timing_scale": 1.0, "translations": {}}
         return {
-            "status": "hit" if _clean_state(state) is not None else "miss",
-            "state": _clean_state(state),
+            "status": "hit" if state is not None else "miss",
+            "state": state,
+            "translations": translations,
             "timing_scale": _scale(record.get("timing_scale", 1.0)),
             "scale_locked": bool(record.get("scale_locked", False)),
         }
@@ -136,12 +166,43 @@ def handle(action: str, payload: dict[str, Any]) -> dict[str, Any]:
             "title": str(payload.get("title") or "")[:500],
             "album": str(payload.get("album") or "")[:300],
             "state": state,
+            "translations": _clean_translations(record.get("translations")),
             "timing_scale": _scale(payload.get("timing_scale", 1.0)),
             "scale_locked": bool(payload.get("scale_locked", record.get("scale_locked", False))),
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         _write(path, record)
         return {"status": "saved"}
+    if action == "put-translation":
+        language = str(payload.get("language") or "").strip().lower()
+        if not re.fullmatch(r"[a-z]{2,8}(?:-[a-z0-9]{2,8})*", language):
+            raise ValueError("Invalid translation language.")
+        lines = payload.get("lines")
+        if not isinstance(lines, list) or not 0 < len(lines) <= MAX_LINES:
+            raise ValueError("Only valid translations can be cached.")
+        clean_lines: list[str] = []
+        for line in lines:
+            if not isinstance(line, str) or len(line) > 5000:
+                raise ValueError("Only valid translations can be cached.")
+            clean_lines.append(line)
+        if not any(line.strip() for line in clean_lines):
+            raise ValueError("Only valid translations can be cached.")
+        record = record or {
+            "version": CACHE_VERSION,
+            "artist": str(payload.get("artist") or "")[:300],
+            "title": str(payload.get("title") or "")[:500],
+            "album": str(payload.get("album") or "")[:300],
+            "state": None,
+        }
+        translations = _clean_translations(record.get("translations"))
+        translations[language] = {
+            "lines": clean_lines,
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        record["translations"] = translations
+        record["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        _write(path, record)
+        return {"status": "saved", "language": language}
     if action == "scale":
         record = record or {
             "version": CACHE_VERSION,

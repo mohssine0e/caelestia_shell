@@ -63,6 +63,32 @@ class LyricsCacheTest(unittest.TestCase):
             lyrics_cache.handle("put", {**self.track, "state": {"status": "none"}})
         self.assertEqual(lyrics_cache.handle("get", self.track)["status"], "miss")
 
+    def test_translations_round_trip_and_preserve_lyrics(self):
+        lyrics_cache.handle("put", {**self.track, "state": self.state})
+        saved = lyrics_cache.handle("put-translation", {
+            **self.track, "language": "ar", "lines": ["الأول", "", "الثاني"],
+        })
+        self.assertEqual(saved["language"], "ar")
+        hit = lyrics_cache.handle("get", self.track)
+        self.assertEqual(hit["status"], "hit")
+        self.assertEqual(hit["translations"]["ar"]["lines"], ["الأول", "", "الثاني"])
+        # Re-saving lyrics must not drop cached translations.
+        lyrics_cache.handle("put", {**self.track, "state": self.state, "timing_scale": 1.1})
+        hit = lyrics_cache.handle("get", self.track)
+        self.assertEqual(hit["translations"]["ar"]["lines"], ["الأول", "", "الثاني"])
+        self.assertEqual(hit["timing_scale"], 1.1)
+
+    def test_translation_validation(self):
+        with self.assertRaises(ValueError):
+            lyrics_cache.handle("put-translation", {**self.track, "language": "ar", "lines": []})
+        with self.assertRaises(ValueError):
+            lyrics_cache.handle("put-translation", {**self.track, "language": "bad lang", "lines": ["x"]})
+        with self.assertRaises(ValueError):
+            lyrics_cache.handle("put-translation", {**self.track, "language": "ar", "lines": ["", " "]})
+        lyrics_cache.handle("put-translation", {**self.track, "language": "EN", "lines": ["Hello"]})
+        hit = lyrics_cache.handle("get", self.track)
+        self.assertEqual(hit["translations"]["en"]["lines"], ["Hello"])
+
 
 if __name__ == "__main__":
     unittest.main()
