@@ -4,62 +4,45 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
-import Caelestia.Models
-import qs.services
+import Caelestia.Scheme as Scheme
 import qs.utils
 
+// Compatibility wrapper around the C++ Wallpapers module (Caelestia.Scheme),
+// preserving the existing shell QML API (list/query, preview/stopPreview, etc).
 Searcher {
     id: root
 
-    readonly property string currentNamePath: `${Paths.state}/wallpaper/path.txt`
-    readonly property list<string> smartArg: GlobalConfig.services.smartScheme ? [] : ["--no-smart"]
-    readonly property string fallback: Quickshell.shellPath("assets/wallpaper.webp")
+    readonly property string current: Scheme.Wallpapers.current
+    readonly property string actualCurrent: Scheme.Wallpapers.currentCommitted
+    readonly property bool showPreview: !Scheme.Wallpapers.committed
+    property bool previewColourLock: false
 
-    property bool showPreview: false
-    readonly property string current: showPreview ? previewPath : actualCurrent
-    property string previewPath
-    property string actualCurrent
-    property bool previewColourLock
-    property bool pendingPreviewClear
-
-    function getCategoryFor(w: FileSystemEntry): string {
-        let category = w.parentDir.slice(Paths.wallsdir.length + 1);
+    function getCategoryFor(w): string {
+        const base = String(LibConfig.wallpapersDir || "");
+        let category = String(w.parentDir || "").slice(base.length + 1);
         if (category.includes("/"))
             category = category.slice(0, category.indexOf("/"));
         return category;
     }
 
     function setRandom(): void {
-        Quickshell.execDetached(["caelestia", "wallpaper", "-r", ...smartArg]);
+        Scheme.Wallpapers.setRandom();
     }
 
     function setWallpaper(path: string): void {
-        actualCurrent = path;
-        Quickshell.execDetached(["caelestia", "wallpaper", "-f", path, ...smartArg]);
+        Scheme.Wallpapers.setWallpaper(path);
     }
 
     function preview(path: string): void {
-        previewPath = path;
-        showPreview = true;
-
-        if (Colours.scheme === "dynamic")
-            getPreviewColoursProc.running = true;
+        Scheme.Wallpapers.setWallpaper(path, false);
     }
 
     function stopPreview(): void {
-        showPreview = false;
-        if (previewColourLock)
-            pendingPreviewClear = true;
-        else
-            Colours.showPreview = false;
+        Scheme.Wallpapers.reset();
+        Scheme.Colours.reset();
     }
 
-    onPreviewColourLockChanged: {
-        if (!previewColourLock && pendingPreviewClear)
-            Colours.showPreview = false;
-    }
-
-    list: wallpapers.entries
+    list: Scheme.Wallpapers.model.entries
     key: "relativePath"
     useFuzzy: GlobalConfig.launcher.useFuzzy.wallpapers
     extraOpts: useFuzzy ? ({}) : ({
@@ -80,46 +63,5 @@ Searcher {
         }
 
         target: "wallpaper"
-    }
-
-    FileView {
-        path: root.currentNamePath
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: {
-            let wall = text().trim();
-            if (!wall) {
-                wall = root.fallback;
-                Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
-            }
-            root.actualCurrent = wall;
-            root.previewColourLock = false;
-        }
-        onLoadFailed: {
-            root.actualCurrent = root.fallback;
-            root.previewColourLock = false;
-            Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
-        }
-    }
-
-    FileSystemModel {
-        id: wallpapers
-
-        recursive: true
-        path: Paths.wallsdir
-        filter: FileSystemModel.Images | FileSystemModel.Videos
-    }
-
-    Process {
-        id: getPreviewColoursProc
-
-        command: ["caelestia", "wallpaper", "-p", root.previewPath, ...root.smartArg]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                Colours.load(text, true);
-                Colours.showPreview = true;
-            }
-        }
     }
 }
