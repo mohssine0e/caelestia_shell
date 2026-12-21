@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Templates
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.components
 import qs.components.effects
-import qs.services
 
 Slider {
     id: root
@@ -16,9 +16,9 @@ Slider {
     orientation: Qt.Vertical
 
     background: StyledRect {
-        color: Colours.palette.m3surfaceContainerHighest
+        color: Colours.layer(Colours.palette.surfaceContainer, 2)
         border.width: 1
-        border.color: Qt.alpha(Colours.palette.m3outline, 0.35)
+        border.color: Qt.alpha(Colours.palette.outline, 0.35)
         radius: Tokens.rounding.full
 
         // 100% threshold marker when over-amplification is supported (to > 1.0)
@@ -49,7 +49,7 @@ Slider {
             y: root.handle.y
             implicitHeight: parent.height - y
 
-            color: root.overAmplified ? Colours.palette.m3error : Colours.palette.m3secondary
+            color: root.overAmplified ? Colours.palette.error : Colours.palette.secondary
             radius: parent.radius
         }
     }
@@ -75,7 +75,7 @@ Slider {
 
             anchors.fill: parent
 
-            color: root.overAmplified ? Colours.palette.m3error : Colours.palette.m3inverseSurface
+            color: root.overAmplified ? Colours.palette.error : Colours.palette.inverseSurface
             radius: Tokens.rounding.full
 
             MouseArea {
@@ -95,7 +95,7 @@ Slider {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 1
                 text: moving ? Math.round(root.value * 100) : root.icon
-                color: root.overAmplified ? Colours.palette.m3onError : Colours.palette.m3inverseOnSurface
+                color: root.overAmplified ? Colours.palette.onError : Colours.palette.inverseOnSurface
                 font: moving ? Tokens.font.body.small : Tokens.font.icon.medium
 
                 Behavior on color {

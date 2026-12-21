@@ -1,7 +1,7 @@
 import QtQuick
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.components
-import qs.services
 
 TextFieldBase {
     id: root
@@ -24,9 +24,9 @@ TextFieldBase {
         id: bg
 
         anchors.fill: parent
-        color: Colours.tPalette.m3surfaceContainerHigh
+        color: Colours.tPalette.surfaceContainerHigh
         border.width: 1
-        border.color: root.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outline, 0.35)
+        border.color: root.activeFocus ? Colours.palette.primary : Qt.alpha(Colours.palette.outline, 0.35)
         radius: Tokens.rounding.full
 
         Behavior on border.color {
@@ -71,7 +71,7 @@ TextFieldBase {
         anchors.leftMargin: Tokens.padding.large
 
         text: "search"
-        color: Colours.palette.m3onSurfaceVariant
+        color: Colours.palette.onSurfaceVariant
         fontStyle: Tokens.font.icon.builders.medium.scale(0.9).build()
     }
 

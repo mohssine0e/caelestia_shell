@@ -160,6 +160,7 @@ QColor ColourPalette::m3surfaceTint() const {
     return m_colours.primary;
 }
 
+
 Colours::Colours(QObject* parent)
     : QObject(parent)
     , m_palette(new ColourPalette(this))

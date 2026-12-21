@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Notifications
 import Caelestia
 import Caelestia.Config
@@ -99,7 +98,7 @@ Singleton {
         }
     }
 
-    IpcHandler {
+    InternalIpc.Handler {
         function clear(): void {
             store.clear();
         }

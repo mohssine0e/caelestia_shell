@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.components
 import qs.services
 import qs.modules.lock.center
@@ -135,7 +136,7 @@ ColumnLayout {
         Layout.topMargin: -12
 
         text: Time.format("dddd • d MMMM").toUpperCase()
-        color: Colours.palette.m3onSurfaceVariant
+        color: Colours.palette.onSurface
         font: Tokens.font.title.builders.small.vaxis("wght", 500).build()
     }
 

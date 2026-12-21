@@ -4,17 +4,24 @@ import QtQuick
 import Caelestia.Config
 import Caelestia.Scheme as Scheme
 
-// Thin compatibility wrapper around the C++ scheme module (Caelestia.Scheme).
-// Keeps the shell's existing Colours API (m3-prefixed palette aliases, custom
-// task helpers, and transparency convenience object) working unchanged.
+// Compatibility wrapper around the C++ scheme module (Caelestia.Scheme).
+// Keeps the shell's existing Colours API (palette aliases, custom task helpers,
+// and transparency convenience object) working while exposing the upstream
+// Scheme.Colours properties and helpers.
 QtObject {
     id: root
+
+    enum Mode {
+        Light,
+        Dark
+    }
 
     readonly property var palette: Scheme.Colours.palette
     readonly property var tPalette: Scheme.Colours.tPalette
     readonly property string scheme: Scheme.Colours.scheme
     readonly property string flavour: Scheme.Colours.flavour
-    readonly property bool light: Scheme.Colours.mode === Scheme.ColoursImpl.Light
+    readonly property int mode: Scheme.Colours.mode
+    readonly property bool light: Scheme.Colours.mode === Scheme.Colours.Light
     readonly property bool committed: Scheme.Colours.committed
     readonly property var schemes: Scheme.Colours.schemes
     readonly property color favouriteColour: root.palette.m3tertiary
@@ -36,19 +43,41 @@ QtObject {
         return Scheme.Colours.layer(c, l === undefined ? 1 : l);
     }
 
-    function setMode(mode: var): void {
-        if (typeof mode === "string")
-            Scheme.Colours.setMode(mode === "light" ? Scheme.ColoursImpl.Light : Scheme.ColoursImpl.Dark);
+    function _layer(c: color, l: int): color {
+        return Scheme.Colours._layer(c, l);
+    }
+
+    function oklch(l: real, c: real, h: real): color {
+        return Scheme.Colours.oklch(l, c, h);
+    }
+
+    function toOklch(c: color): vector3d {
+        return Scheme.Colours.toOklch(c);
+    }
+
+    function maxChroma(l: real, h: real): real {
+        return Scheme.Colours.maxChroma(l, h);
+    }
+
+    function setMode(m: var, commit): void {
+        if (commit === undefined)
+            Scheme.Colours.setMode(m);
         else
-            Scheme.Colours.setMode(mode);
+            Scheme.Colours.setMode(m, commit);
     }
 
-    function setScheme(name: string, flavour: string): void {
-        Scheme.Colours.setScheme(name, flavour);
+    function setScheme(name: string, flavour: string, commit): void {
+        if (commit === undefined)
+            Scheme.Colours.setScheme(name, flavour);
+        else
+            Scheme.Colours.setScheme(name, flavour, commit);
     }
 
-    function setFlavour(flavour: string): void {
-        Scheme.Colours.setFlavour(flavour);
+    function setFlavour(flavour: string, commit): void {
+        if (commit === undefined)
+            Scheme.Colours.setFlavour(flavour);
+        else
+            Scheme.Colours.setFlavour(flavour, commit);
     }
 
     function commit(): void {

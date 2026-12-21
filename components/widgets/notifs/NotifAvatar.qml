@@ -7,11 +7,11 @@ import M3Shapes
 import Caelestia
 import Caelestia.Config
 import Caelestia.Models
-import Caelestia.Images
+import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
-import qs.components.images
+import qs.components.widgets
 import qs.utils
 
 Item {
@@ -226,19 +226,11 @@ Item {
             sourceColor: analyser.dominantColour
             colorizationColor: root.iconColour
         }
-        layer.onEnabledChanged: {
-            if (layer.enabled && status === Image.Ready)
-                analyser.requestUpdate();
-        }
-        onStatusChanged: {
-            if (layer.enabled && status === Image.Ready)
-                analyser.requestUpdate();
-        }
 
-        ImageAnalyser {
-            id: analyser
+            VisualAnalyser {
+                id: analyser
 
-            sourceItem: fadeIcon
-        }
+                source: fadeIcon.source
+            }
     }
 }

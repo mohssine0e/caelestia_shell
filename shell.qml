@@ -18,7 +18,6 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import qs.services
-import qs.modules.areapicker
 import qs.modules.background
 import qs.modules.drawers
 import qs.modules.lock
@@ -34,6 +33,7 @@ ShellRoot {
         Notifs;
         Players;
         Brightness;
+        LibConfig;
         BetterLyrics;
         LyricsSource;
         PrayerTimes;
@@ -68,8 +68,9 @@ ShellRoot {
 
     // Daemons
     Shortcuts {}
-    BlurController {}
+    IpcReceiver {}
     BatteryMonitor {}
+    BlurController {}
     GameMode {}
     IdleInhibit {}
     IdleMonitors {}

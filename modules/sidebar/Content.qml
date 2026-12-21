@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.components
-import qs.services
 
 Item {
     id: root
@@ -16,13 +16,19 @@ Item {
         anchors.fill: parent
         spacing: Tokens.spacing.medium
 
-        NotifDock {
-            objectName: "sidebarNotifications"
-
+        StyledRect {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            props: root.props
-            screenState: root.screenState
+
+            radius: Tokens.rounding.large
+            color: Colours.tPalette.surfaceContainerLow
+
+            NotifDock {
+                objectName: "sidebarNotifications"
+
+                props: root.props
+                screenState: root.screenState
+            }
         }
 
         StyledRect {
@@ -30,7 +36,7 @@ Item {
             Layout.fillWidth: true
             implicitHeight: 1
 
-            color: Colours.tPalette.m3outlineVariant
+            color: Colours.tPalette.outlineVariant
         }
     }
 }

@@ -6,6 +6,7 @@ import Quickshell
 import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.services
@@ -49,7 +50,7 @@ StyledRect {
     }
     implicitHeight: input.implicitHeight + Tokens.padding.small
 
-    color: Colours.tPalette.m3surfaceContainer
+    color: Colours.tPalette.surfaceContainer
     radius: Tokens.rounding.full
     border.width: 1.5
     // Red only while the password is actually wrong (not for caps lock).
@@ -392,14 +393,14 @@ StyledRect {
                     }
                     color: {
                         if (iconWrapper.faceFailed)
-                            return Colours.palette.m3error;
+                            return Colours.palette.error;
                         if (iconWrapper.faceActive)
-                            return Colours.palette.m3primary;
+                            return Colours.palette.primary;
                         if (iconWrapper.faceExhausted)
-                            return Colours.palette.m3outlineVariant;
+                            return Colours.palette.outlineVariant;
                         if (!root.lock.pam.face.canAttempt && root.lock.pam.fprint.tries >= GlobalConfig.lock.maxFprintTries)
-                            return Colours.palette.m3error;
-                        return Colours.palette.m3onSurfaceVariant;
+                            return Colours.palette.error;
+                        return Colours.palette.onSurfaceVariant;
                     }
                     // Spent attempts read as unavailable rather than broken.
                     opacity: iconWrapper.faceExhausted && !iconWrapper.faceActive ? 0.4 : 1
@@ -548,7 +549,7 @@ StyledRect {
             MaterialShape {
                 anchors.fill: parent
 
-                color: root.lock.pam.pendingShutdown ? (root.lock.pam.buffer ? Colours.palette.m3error : Colours.palette.m3errorContainer) : (root.lock.pam.buffer ? Colours.palette.m3primary : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2))
+                color: root.lock.pam.pendingShutdown ? (root.lock.pam.buffer ? Colours.palette.error : Colours.palette.errorContainer) : (root.lock.pam.buffer ? Colours.palette.primary : Colours.layer(Colours.palette.surfaceContainerHigh, 2))
                 shape: root.lock.pam.pendingShutdown ? MaterialShape.Cookie4Sided : (root.lock.pam.buffer ? MaterialShape.Arrow : MaterialShape.Circle)
                 scale: !root.lock.pam.buffer ? 1 : mouse.pressed ? 0.6 : mouse.containsMouse ? 0.8 : 0.7
                 rotation: 90
@@ -578,7 +579,7 @@ StyledRect {
 
                 anchors.centerIn: parent
                 text: root.lock.pam.pendingShutdown ? "power_settings_new" : "arrow_forward"
-                color: root.lock.pam.pendingShutdown ? Colours.palette.m3onErrorContainer : Colours.palette.m3onSurfaceVariant
+                color: root.lock.pam.pendingShutdown ? Colours.palette.onErrorContainer : Colours.palette.onSurfaceVariant
                 fontStyle: Tokens.font.icon.builders.medium.scale(root.centerScale * 1.2).build()
                 opacity: root.lock.pam.buffer ? 0 : 1
 

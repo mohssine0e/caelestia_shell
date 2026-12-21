@@ -122,6 +122,7 @@ class ColourPalette : public QObject {
     Q_PROPERTY(QColor scrim READ m3scrim NOTIFY changed)
     Q_PROPERTY(QColor surfaceTint READ m3surfaceTint NOTIFY changed)
 
+
 public:
     explicit ColourPalette(QObject* parent = nullptr);
 
@@ -135,6 +136,7 @@ public:
     [[nodiscard]] QColor m3shadow() const;
     [[nodiscard]] QColor m3scrim() const;
     [[nodiscard]] QColor m3surfaceTint() const;
+
 
 signals:
     void changed();

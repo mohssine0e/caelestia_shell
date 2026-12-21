@@ -13,6 +13,12 @@
       url = "github:caelestia-dots/cli";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.caelestia-shell.follows = "";
+      inputs.caelestia-lib.follows = "caelestia-lib";
+    };
+
+    caelestia-lib = {
+      url = "github:caelestia-dots/lib";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     caelestia-lib = {
@@ -65,7 +71,7 @@
         mkShell = pkgs.mkShell.override {stdenv = shell.stdenv;};
       in
         mkShell {
-          inputsFrom = [shell shell.plugin shell.extras];
+          inputsFrom = [shell shell.plugin];
           packages = with pkgs; [clazy material-symbols rubik nerd-fonts.caskaydia-cove];
           CAELESTIA_XKB_RULES_PATH = "${pkgs.xkeyboard-config}/share/xkeyboard-config-2/rules/base.lst";
         };

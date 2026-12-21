@@ -1,8 +1,8 @@
 import QtQuick.Layouts
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.components
 import qs.components.filedialog
-import qs.services
 import qs.modules.dashboard.dash
 
 GridLayout {
@@ -50,8 +50,8 @@ GridLayout {
     }
 
     component Rect: StyledRect {
-        color: Colours.tPalette.m3surfaceContainer
+        color: Colours.tPalette.surfaceContainer
         border.width: 1
-        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+        border.color: Qt.alpha(Colours.palette.outlineVariant, 0.7)
     }
 }

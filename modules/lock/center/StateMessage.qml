@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.components
 import qs.services
 import qs.modules.lock
@@ -129,7 +130,7 @@ Item {
 
         scale: root.stateMsgShouldBeVisible && !root.msg ? 1 : 0.7
         opacity: root.stateMsgShouldBeVisible && !root.msg ? 1 : 0
-        color: Colours.palette.m3onSurfaceVariant
+        color: Colours.palette.onSurfaceVariant
 
         font: Tokens.font.label.builders.small.weight(Font.Normal).build()
         horizontalAlignment: Qt.AlignHCenter
@@ -155,7 +156,7 @@ Item {
 
         scale: 0.7
         opacity: 0
-        color: Colours.palette.m3error
+        color: Colours.palette.error
 
         // Compact, quiet error line: medium weight at a small size reads as a
         // hint rather than a shout, and fits one line instead of stacking.

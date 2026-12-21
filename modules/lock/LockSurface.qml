@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Wayland
 import Caelestia.Config
 import Caelestia.Multimedia
+import Caelestia.Scheme
 import Caelestia.Services
 import Caelestia.State
 import qs.components
@@ -218,18 +219,18 @@ WlSessionLockSurface {
             id: lockBg
 
             anchors.fill: parent
-            color: Colours.palette.m3surface
+            color: Colours.palette.surface
             radius: parent.radius
-            opacity: Colours.transparency.enabled ? Colours.transparency.base : 1
+            opacity: Tokens.transparency.enabled ? Tokens.transparency.base : 1
             border.width: 1
-            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.25)
+            border.color: Qt.alpha(Colours.palette.outlineVariant, 0.25)
 
             layer.enabled: true
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 blurMax: 20
                 shadowVerticalOffset: 4
-                shadowColor: Qt.alpha(Colours.palette.m3shadow, 0.6)
+                shadowColor: Qt.alpha("black", 0.6)
             }
         }
 
