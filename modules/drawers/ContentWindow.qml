@@ -274,6 +274,7 @@ StyledWindow {
             screenState: root.screenState
             bar: bar
             borderThickness: root.borderThickness
+            fullscreen: root.hasFullscreen
 
             utilities.horizontalStretch: panels.sidebar.offsetScale > 0.05 ? ((sidebarBg.rawDeformMatrix.m11 - 1) / 2 + 1) : 1
             utilities.deformMatrix: utilsBg.rawDeformMatrix

@@ -68,6 +68,7 @@ ShellRoot {
 
     // Daemons
     Shortcuts {}
+    BlurController {}
     BatteryMonitor {}
     GameMode {}
     IdleInhibit {}
