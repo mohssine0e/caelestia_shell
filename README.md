@@ -228,8 +228,8 @@ ninja -C build
 Configuration derives the version from `git describe --tags --abbrev=0`. If the nearest tag
 is not numeric, pass `-DVERSION=` explicitly, as CI does.
 
-Run the shell with `caelestia shell -d` (or `qs -c caelestia -n -d`). Reload with
-`caelestia shell -k ; sleep 1.5 ; caelestia shell -d`.
+Run the shell with `caelestia shell start -d` (or `qs -c caelestia -n -d`). Reload with
+`caelestia shell restart`.
 
 Tests:
 
