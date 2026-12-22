@@ -4,6 +4,7 @@ import QtQuick
 import QtCore
 import Quickshell
 import Caelestia
+import Caelestia.Config
 
 Singleton {
     id: root
