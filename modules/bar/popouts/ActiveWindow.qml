@@ -32,7 +32,7 @@ Item {
             IconImage {
                 id: icon
 
-                asynchronous: true
+                asynchronous: false
                 Layout.alignment: Qt.AlignVCenter
                 implicitSize: details.implicitHeight
                 source: Icons.getAppIcon(Hypr.activeToplevel?.lastIpcObject.class ?? "", "image-missing")

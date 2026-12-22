@@ -9,7 +9,9 @@ IconImage {
 
     required property color colour
 
-    asynchronous: true
+    // Load on the GUI thread: Quickshell's image://icon provider calls QIcon::pixmap,
+    // which crashes in the pixmap reader thread on Qt 6.12 (quickshell #1028, #1436).
+    asynchronous: false
 
     layer.enabled: true
     layer.effect: Colouriser {

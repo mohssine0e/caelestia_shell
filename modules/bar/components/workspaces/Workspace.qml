@@ -245,7 +245,7 @@ Item {
                         id: appIcon
                         anchors.centerIn: parent
                         implicitSize: 18
-                        asynchronous: true
+                        asynchronous: false
                         source: win.appIconPath
                         visible: win.appIconPath !== "" && status !== Image.Error
                     }
