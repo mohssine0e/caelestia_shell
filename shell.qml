@@ -8,7 +8,6 @@
 import "modules"
 import "modules/drawers"
 import "modules/background"
-import "modules/areapicker"
 import "modules/lock"
 import "modules/timer"
 import "modules/assistant"
@@ -55,7 +54,6 @@ ShellRoot {
     // Modules
     Background {}
     Drawers {}
-    AreaPicker {}
     TimerFloating {}
     AssistantFloating {}
     QuickNote {}
