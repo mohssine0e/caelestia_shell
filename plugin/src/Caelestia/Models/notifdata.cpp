@@ -4,6 +4,7 @@
 #include <qcryptographichash.h>
 #include <qdatetime.h>
 #include <qfile.h>
+#include <qfileinfo.h>
 #include <qimage.h>
 #include <qloggingcategory.h>
 #include <qmetaobject.h>
@@ -30,7 +31,7 @@ using Qt::StringLiterals::operator""_s;
 
 namespace {
 
-constexpr int k_cacheVersion = 1;
+constexpr int k_cacheVersion = 2;
 constexpr QSize k_providerCacheSize(64, 64);
 
 template <typename T> bool assign(T& field, const T& value) {
@@ -367,6 +368,12 @@ void NotifData::cacheIcon() {
     if (!path.startsWith(u'/'))
         return;
 
+    if (!QFileInfo::exists(path)) {
+        m_appIcon.clear();
+        emit appIconChanged();
+        return;
+    }
+
     storeImage(m_appIcon, utils::Cache::keyForPath(path), [path] {
         return readFile(path);
     });
@@ -379,15 +386,38 @@ void NotifData::cacheImage() {
     const QUrl url(m_image);
     if (url.scheme() != u"image") {
         const auto path = url.isLocalFile() ? url.toLocalFile() : m_image;
+        if (!path.startsWith(u'/') || !QFileInfo::exists(path)) {
+            m_image.clear();
+            emit imageChanged();
+            return;
+        }
         storeImage(m_image, utils::Cache::keyForPath(path), [path] {
             return readFile(path);
         });
         return;
     }
 
-    // Don't cache named icons
-    if (url.host() == u"icon" && !url.path().mid(1).contains(u'/'))
-        return;
+    if (url.host() == u"icon") {
+        // Absolute file paths are wrapped as image://icon//... by Quickshell. Load
+        // them directly instead of asking the icon provider, which treats the path
+        // as a theme icon name and returns the missing-image checkerboard.
+        if (url.path().startsWith(u"//")) {
+            const auto filePath = url.path().mid(1);
+            if (!QFileInfo::exists(filePath)) {
+                m_image.clear();
+                emit imageChanged();
+                return;
+            }
+            storeImage(m_image, utils::Cache::keyForPath(filePath), [filePath] {
+                return readFile(filePath);
+            });
+            return;
+        }
+
+        // Don't cache named icons
+        if (!url.path().mid(1).contains(u'/'))
+            return;
+    }
 
     const auto* engine = qmlEngine(parent());
     if (!engine) {

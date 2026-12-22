@@ -215,6 +215,7 @@ Item {
 
         width: size
         height: size
+        asynchronous: false
         source: (root.shownIcon.startsWith("/") || root.shownIcon.startsWith("file:"))
             ? Qt.resolvedUrl(root.shownIcon)
             : Quickshell.iconPath(root.shownIcon, true)

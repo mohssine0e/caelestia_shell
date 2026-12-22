@@ -20,6 +20,8 @@ Item {
     required property ScreenState screenState
     readonly property int notifCount: Notifs.list.length
 
+    anchors.fill: parent
+
     Component.onCompleted: Notifs.store.closePopups()
 
     StyledRect {

@@ -154,6 +154,18 @@ Scope {
         }
     }
 
+    CustomShortcut {
+        name: "screenshot"
+        description: "Take a region screenshot"
+        onPressed: Quickshell.execDetached(["caelestia", "screenshot", "region", "-c"])
+    }
+
+    CustomShortcut {
+        name: "screenshotFreeze"
+        description: "Take a region screenshot (frozen screen)"
+        onPressed: Quickshell.execDetached(["caelestia", "screenshot", "region", "-c"])
+    }
+
     InternalIpc.Handler {
         function toggle(drawer: string): void {
             if (list().split("\n").includes(drawer)) {

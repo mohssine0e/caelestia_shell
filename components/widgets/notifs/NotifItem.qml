@@ -72,7 +72,7 @@ StyledRect {
         font: dummySummary.font
         text: root.modelData.summary
         elide: Text.ElideRight
-        elideWidth: root.single ? root.headerTitleWidth : root.width
+        elideWidth: root.single ? root.headerTitleWidth : Math.max(0, root.width - root.inset - Tokens.spacing.small * 2 - 120)
     }
 
     WrappedLoader {
@@ -136,12 +136,13 @@ StyledRect {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: root.inset + (root.single || root.redundantSummary ? 0 : dummySummary.width + Tokens.spacing.small)
+        anchors.leftMargin: root.inset + (root.single || root.redundantSummary ? 0 : summaryMetrics.width + Tokens.spacing.small)
         anchors.topMargin: root.single && root.expanded ? summary.implicitHeight + expandedContent.anchors.topMargin : root.inset
 
         sourceComponent: StyledText {
             animate: root.ready
-            textFormat: Text.MarkdownText
+            width: parent.width
+            textFormat: Text.PlainText
             text: Strings.stripHtml(root.modelData.body).replace(/\n/g, " ")
             color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
             elide: Text.ElideRight
@@ -168,9 +169,10 @@ StyledRect {
 
         sourceComponent: StyledText {
             animate: root.ready
+            width: parent.width
             text: root.modelData.summary
             color: root.critical ? Colours.palette.onSecondaryContainer : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurface
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
         }
 
         Behavior on anchors.leftMargin {
@@ -319,6 +321,7 @@ StyledRect {
     component ExpandedBody: ColumnLayout {
         readonly property alias body: bodyText
 
+        width: parent.width
         spacing: Tokens.spacing.medium
 
         StyledText {
@@ -330,7 +333,7 @@ StyledRect {
             text: root.htmlBody ? root.cleanedBody : (root.markdownBody ? String(root.cleanedBody).replace(/(.)\n(?!\n)/g, "$1\n\n") : root.cleanedBody) || Tr.tr("No body here! :/")
             color: root.critical ? Colours.palette.onSecondaryContainer : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
             linkColor: Colours.palette.primary
-            wrapMode: Text.WordWrap
+            wrapMode: Text.Wrap
 
             onLinkActivated: link => {
                 Qt.openUrlExternally(link);

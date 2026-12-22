@@ -355,6 +355,8 @@ void NotifStore::loadNotifs() {
         m_notifs.prepend(notif);
         track(notif);
         m_groups.add(notif);
+        notif->cacheIcon();
+        notif->cacheImage();
     }
 
     emit notifsChanged();
