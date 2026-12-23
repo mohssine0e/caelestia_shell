@@ -155,6 +155,12 @@ Scope {
     }
 
     CustomShortcut {
+        name: "screenshotScreen"
+        description: "Take a screen screenshot"
+        onPressed: Quickshell.execDetached(["caelestia", "screenshot", "screen", "-c"])
+    }
+
+    CustomShortcut {
         name: "screenshot"
         description: "Take a region screenshot"
         onPressed: Quickshell.execDetached(["caelestia", "screenshot", "region", "-c"])
