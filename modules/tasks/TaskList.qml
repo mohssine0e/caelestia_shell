@@ -766,6 +766,16 @@ FocusScope {
     }
 
     // ── Persistence (load/save) ──
+    StoreRecovery {
+        id: storageRecovery
+        storePath: list.dataPath
+        onBackedUp: {
+            Toaster.toast(qsTr("Tasks file was unreadable"), qsTr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
+            list.save()
+        }
+        onBackupFailed: Toaster.toast(qsTr("Tasks file is unreadable"), qsTr("Could not back it up. Changes are paused."), "error")
+    }
+
     FileView {
         id: storage
         path: list.dataPath
@@ -792,6 +802,7 @@ FocusScope {
                 list.resetCaches();
                 list.tasks = [];
                 list.tasksLoaded = true;
+                storageRecovery.markCorrupt();
                 list.finishLoad();
             }
         }
@@ -801,11 +812,14 @@ FocusScope {
             list.tasksLoaded = true;
             if (err === FileViewError.FileNotFound)
                 Qt.callLater(function() { storage.setText("[]"); });
+            else
+                storageRecovery.markCorrupt();
             list.finishLoad();
         }
     }
 
     function save() {
+        if (!storageRecovery.writesAllowed) return;
         // // Compact JSON (no pretty) → ~30% smaller & faster, less main-thread block (P-A4)
         // storage.setText(JSON.stringify(list.tasks));
 

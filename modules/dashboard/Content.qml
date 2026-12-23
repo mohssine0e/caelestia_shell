@@ -42,6 +42,12 @@ Item {
                 text: Tr.tr("Prayer"),
                 enabled: PrayerTimes.enabled
             },
+            {
+                component: jobsComponent,
+                iconName: "schedule",
+                text: Tr.tr("Jobs"),
+                enabled: Jobs.ar.installed !== false
+            },
         ];
         return allTabs.filter(tab => tab.enabled);
     }
@@ -185,6 +191,12 @@ Item {
                 id: prayerComponent
 
                 PrayerTab {}
+            }
+
+            Component {
+                id: jobsComponent
+
+                JobsTab {}
             }
 
             Behavior on contentX {

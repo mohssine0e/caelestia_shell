@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia
+import qs.components
 import qs.services
 
 Singleton {
@@ -30,6 +31,9 @@ Singleton {
     property bool isWindowActive: false
     property bool _forceNextSelection: false
     property string requestedView: ""
+
+    signal settingsSaveSucceeded()
+    signal settingsSaveFailed()
 
     // Multi-turn Thread & Mode
     property var thread: []              // {role, content} pairs for LLM context
@@ -73,6 +77,36 @@ Singleton {
     property var proposedProfile: null
     readonly property string profilePath: Quickshell.env("HOME") + "/.config/caelestia/assistant_profile.json"
 
+    StoreRecovery {
+        id: profileRecovery
+        storePath: root.profilePath
+        onBackedUp: {
+            Toaster.toast("Profile file was unreadable", "A copy is saved at " + profileRecovery.backupPath, "warning")
+            root.saveProfile(root.defaultProfile)
+        }
+        onBackupFailed: Toaster.toast("Profile file is unreadable", "Could not back it up. Changes are paused.", "error")
+    }
+
+    StoreRecovery {
+        id: historyRecovery
+        storePath: root.historyPath
+        onBackedUp: {
+            Toaster.toast("History file was unreadable", "A copy is saved at " + historyRecovery.backupPath, "warning")
+            root.saveHistory()
+        }
+        onBackupFailed: Toaster.toast("History file is unreadable", "Could not back it up. Changes are paused.", "error")
+    }
+
+    StoreRecovery {
+        id: chatsRecovery
+        storePath: root.chatsPath
+        onBackedUp: {
+            Toaster.toast("Chats file was unreadable", "A copy is saved at " + chatsRecovery.backupPath, "warning")
+            root.saveChats()
+        }
+        onBackupFailed: Toaster.toast("Chats file is unreadable", "Could not back it up. Changes are paused.", "error")
+    }
+
     FileView {
         id: profileStorage
         printErrors: false
@@ -81,16 +115,23 @@ Singleton {
         onLoaded: {
             try {
                 const parsed = JSON.parse(text())
-                if (parsed && typeof parsed === "object") {
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
                     root.profile = parsed
+                } else {
+                    root.profile = root.defaultProfile
+                    profileRecovery.markCorrupt()
                 }
             } catch (e) {
                 root.profile = root.defaultProfile
+                profileRecovery.markCorrupt()
             }
         }
         onLoadFailed: err => {
             if (err === FileViewError.FileNotFound) {
                 Qt.callLater(() => root.saveProfile(root.defaultProfile))
+            } else {
+                root.profile = root.defaultProfile
+                profileRecovery.markCorrupt()
             }
         }
     }
@@ -121,9 +162,13 @@ Singleton {
                     if (needsSave) {
                         Qt.callLater(() => root.saveHistory())
                     }
+                } else {
+                    root.history = []
+                    historyRecovery.markCorrupt()
                 }
             } catch (e) {
                 root.history = []
+                historyRecovery.markCorrupt()
             }
         }
         onLoadFailed: err => {
@@ -131,6 +176,8 @@ Singleton {
             root.history = []
             if (err === FileViewError.FileNotFound) {
                 Qt.callLater(() => historyStorage.setText("[]"))
+            } else {
+                historyRecovery.markCorrupt()
             }
         }
     }
@@ -147,9 +194,13 @@ Singleton {
                 const parsed = JSON.parse(raw)
                 if (Array.isArray(parsed)) {
                     root.chats = parsed
+                } else {
+                    root.chats = []
+                    chatsRecovery.markCorrupt()
                 }
             } catch (e) {
                 root.chats = []
+                chatsRecovery.markCorrupt()
             }
         }
         onLoadFailed: err => {
@@ -157,6 +208,8 @@ Singleton {
             root.chats = []
             if (err === FileViewError.FileNotFound) {
                 Qt.callLater(() => chatsStorage.setText("[]"))
+            } else {
+                chatsRecovery.markCorrupt()
             }
         }
     }
@@ -365,7 +418,7 @@ Singleton {
     function isTopicShift(newQuestion, threadList, anchor) {
         if (!threadList || threadList.length === 0) return false
         const q = String(newQuestion || "").trim().toLowerCase()
-        const words = q.match(/[a-z0-9_\-\.]+/g) || []
+        const words = q.match(/[a-zA-Z0-9\u0600-\u06FF_\-\.]+/g) || []
         if (words.length <= 4) return false
 
         const followupWords = [
@@ -385,7 +438,7 @@ Singleton {
         let threadText = anchor || ""
         for (let i = 0; i < threadList.length; i++)
             threadText += " " + (threadList[i].content || "")
-        const threadTokens = new Set((threadText.toLowerCase().match(/[a-z0-9_\-\.]{3,}/g) || []))
+        const threadTokens = new Set((threadText.toLowerCase().match(/[a-zA-Z0-9\u0600-\u06FF_\-\.]{3,}/g) || []))
 
         const contentTokens = words.filter(w => w.length >= 3 && followupWords.indexOf(w) === -1)
         if (contentTokens.length < 3) return false
@@ -744,11 +797,17 @@ Singleton {
         id: saveConfigProc
         stdinEnabled: true
         onStarted: write(JSON.stringify(root._pendingSettingsInput) + "\n")
-        onExited: {
+        onExited: (code) => {
             configStorage.reload()
             if (!credentialStatusProc.running) credentialStatusProc.running = true
-            if (root.activeAction) {
-                root.runAction(root.activeAction, root.activePrompt)
+            // Saving settings must never send a question. Report the real result.
+            if (code === 0) {
+                root.settingsSaveSucceeded()
+            } else {
+                root.errorType = "generic"
+                root.errorMessage = qsTr("Could not save assistant settings.")
+                root.settingsSaveFailed()
+                Toaster.toast("Save failed", "Could not save assistant settings", "error")
             }
         }
     }
@@ -811,6 +870,7 @@ Singleton {
 
     // ── Chat Session Persistence & Management ────────────────────
     function saveChats() {
+        if (!chatsRecovery.writesAllowed) return
         if (chatsStorage) {
             root._isSavingChats = true
             const jsonStr = JSON.stringify(root.chats, null, 2)
@@ -1010,6 +1070,7 @@ Singleton {
     }
 
     function requestAiChatTitle(chatId, promptText, answerText) {
+        if (!root.personalContextEnabled) return
         if (!chatId || !promptText || titleProc.running) return
         root._pendingTitleChatId = chatId
         const scriptPath = Quickshell.env("HOME") + "/.config/quickshell/caelestia/scripts/assistant_api.py"
@@ -1019,6 +1080,7 @@ Singleton {
 
     // ── History Persistence & Management ────────────────────────
     function saveHistory() {
+        if (!historyRecovery.writesAllowed) return
         if (historyStorage) {
             root._isSavingHistory = true
             const jsonStr = JSON.stringify(root.history, null, 2)
@@ -1290,6 +1352,7 @@ Singleton {
         interval: 1800
         repeat: false
         onTriggered: {
+            if (!root.personalContextEnabled) return
             if (!Memory.isDistilling && !root.isStreaming && !root.isLoading) {
                 Memory.distill()
             }
@@ -1305,6 +1368,7 @@ Singleton {
 
     function saveProfile(profileData) {
         if (!profileData) return
+        if (!profileRecovery.writesAllowed) return
         profileData.last_updated = new Date().toISOString().slice(0, 10)
         root.profile = profileData
 
@@ -1392,7 +1456,11 @@ Singleton {
         root.cancelCurrentRequest()
         root._requestSerial += 1
         const requestId = "assistant_" + root._requestSerial
-        root._activeRequest.id = requestId
+        // cancelCurrentRequest() clears _activeRequest, so rebuild the snapshot with the new id.
+        root._activeRequest = {
+            action: action, prompt: customPrompt, sourceText: sourceText, mode: mode,
+            newAnchor: newAnchor, topicShift: topicShift, id: requestId
+        }
 
         const assistantMsg = {
             id: "a_" + Date.now(),

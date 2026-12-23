@@ -227,5 +227,99 @@ class ComposeTests(unittest.TestCase):
                          [{"role": "system", "content": "rules"}, {"role": "user", "content": "hello"}])
 
 
+class PartialFallbackTests(unittest.TestCase):
+    def test_partial_answer_is_not_joined_with_second_provider(self):
+        cfg = TempConfig()
+        os.makedirs(cfg.dir, exist_ok=True)
+        calls = []
+        chunk = {"candidates": [{"content": {"parts": [{"text": "part one"}]}}]}
+
+        class PartialResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def __iter__(self):
+                yield f"data: {json.dumps(chunk)}\n".encode()
+                raise RuntimeError("network dropped")
+
+        def fake(req, timeout=None):
+            calls.append(req.full_url)
+            return PartialResponse()
+
+        config = {"gemini_key": "g", "groq_key": "q", "primary": "gemini"}
+        out = io.StringIO()
+        with mock.patch.object(assistant_api, "HISTORY_PATH", cfg.path("assistant_history.json")), \
+             mock.patch.object(assistant_api, "MEMORY_PATH", cfg.path("assistant_memory.json")), \
+             mock.patch.object(assistant_api, "_load_saved_profile", lambda: None), \
+             mock.patch.object(assistant_api, "_load_learner_profile", lambda: {}), \
+             mock.patch.object(assistant_api, "get_active_workspace_context", lambda: ""), \
+             mock.patch.object(assistant_api, "load_config", lambda: config), \
+             mock.patch.object(assistant_api.urllib.request, "urlopen", fake), \
+             mock.patch.object(sys, "argv", ["assistant_api.py", "ask", "--stdin-json"]), \
+             mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"custom_prompt": "hello there friend"}) + "\n")), \
+             redirect_stdout(out):
+            assistant_api.main()
+        events = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(calls), 1)
+        self.assertIn("generativelanguage", calls[0])
+        self.assertFalse(any(e.get("type") == "done" for e in events))
+        self.assertEqual([e["type"] for e in events if e.get("type") == "chunk"], ["chunk"])
+        self.assertEqual(events[-1]["type"], "error")
+        cfg.close()
+
+
+class TopicShiftTests(unittest.TestCase):
+    THREAD = [{"role": "user", "content": "How do QML properties work?"},
+              {"role": "assistant", "content": "Bindings connect properties."}]
+
+    def test_non_ascii_topic_question_is_detected(self):
+        self.assertTrue(assistant_api.is_topic_shift(
+            "ما هو أفضل نوع قهوة للصباح", self.THREAD, "QML properties bindings"))
+
+    def test_pronoun_followup_is_kept(self):
+        self.assertFalse(assistant_api.is_topic_shift(
+            "Why does it fail like that", self.THREAD, "QML properties bindings"))
+
+
+class TitleProviderTests(unittest.TestCase):
+    def test_title_uses_selected_provider_only(self):
+        config = {"primary": "groq", "groq_key": "q", "gemini_key": "g"}
+        chunk = {"choices": [{"message": {"content": '{"title": "Greeting chat", "tags": ["general"]}'}}]}
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps(chunk).encode()
+
+        urls = []
+
+        def fake(req, timeout=None):
+            urls.append(req.full_url)
+            return Resp()
+
+        with mock.patch.object(assistant_api, "load_config", lambda: config), \
+             mock.patch.object(assistant_api.urllib.request, "urlopen", fake):
+            res = assistant_api.generate_chat_title_and_tags("hello there", "hi")
+        self.assertEqual(res["title"], "Greeting chat")
+        self.assertEqual(len(urls), 1)
+        self.assertIn("api.groq.com", urls[0])
+
+    def test_title_no_provider_call_when_primary_key_missing(self):
+        config = {"primary": "gemini", "groq_key": "q", "gemini_key": ""}
+        with mock.patch.object(assistant_api, "load_config", lambda: config), \
+             mock.patch.object(assistant_api.urllib.request, "urlopen") as open_url:
+            res = assistant_api.generate_chat_title_and_tags("hello there", "hi")
+        open_url.assert_not_called()
+        self.assertEqual(res["title"], "Hello there")
+
+
 if __name__ == "__main__":
     unittest.main()

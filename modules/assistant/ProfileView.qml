@@ -62,6 +62,9 @@ FocusScope {
         function onProfileChanged() {
             root.syncFromService()
         }
+        function onSettingsSaveSucceeded() {
+            root.triggerSavedFeedback()
+        }
     }
 
     Timer {
@@ -348,7 +351,6 @@ FocusScope {
                                     onClicked: {
                                         root.editProvider = "gemini"
                                         Assistant.saveSettings(root.editGeminiKey, root.editGroqKey, "gemini", root.editMaxChars)
-                                        root.triggerSavedFeedback()
                                     }
                                 }
                             }
@@ -386,7 +388,6 @@ FocusScope {
                                     onClicked: {
                                         root.editProvider = "groq"
                                         Assistant.saveSettings(root.editGeminiKey, root.editGroqKey, "groq", root.editMaxChars)
-                                        root.triggerSavedFeedback()
                                     }
                                 }
                             }
@@ -465,7 +466,6 @@ FocusScope {
                                     onClicked: {
                                         root.editMaxChars = chipItem.modelData.val
                                         Assistant.saveSettings(root.editGeminiKey, root.editGroqKey, root.editProvider, chipItem.modelData.val)
-                                        root.triggerSavedFeedback()
                                     }
                                 }
                             }

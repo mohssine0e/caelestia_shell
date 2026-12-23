@@ -55,6 +55,16 @@ StyledRect {
     }
 
     // ── Persistence ──────────────────────────────────────────────
+    StoreRecovery {
+        id: storageRecovery
+        storePath: root.dataPath
+        onBackedUp: {
+            Toaster.toast(qsTr("Daily notes file was unreadable"), qsTr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
+            root.writeStorage()
+        }
+        onBackupFailed: Toaster.toast(qsTr("Daily notes file is unreadable"), qsTr("Could not back it up. Changes are paused."), "error")
+    }
+
     FileView {
         id: storage
         path: root.dataPath
@@ -62,6 +72,7 @@ StyledRect {
         onLoaded: {
             try {
                 var raw = JSON.parse(text())
+                if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("invalid shape")
                 root.isExpanded = false // Always collapsed by default on open
 
                 if (Array.isArray(raw.groups) && raw.groups.length > 0) {
@@ -73,8 +84,8 @@ StyledRect {
                     ]
                 } else {
                     root.groups = [
-                        { id: "today", title: "Today", note: "Deploy staging before 3 PM\nReview auth PR\nStandup at 10 AM" },
-                        { id: "work", title: "Work", note: "• Fix Docker volume\n• Prepare migration script" }
+                        { id: "today", title: "Today", note: "" },
+                        { id: "work", title: "Work", note: "" }
                     ]
                 }
 
@@ -90,6 +101,7 @@ StyledRect {
             } catch (e) {
                 console.warn("[DailyFocusBanner] parse error:", e)
                 root.initDefaultGroups()
+                storageRecovery.markCorrupt()
             }
         }
 
@@ -97,14 +109,16 @@ StyledRect {
             root.initDefaultGroups()
             if (err === FileViewError.FileNotFound) {
                 root.requestSave()
+            } else {
+                storageRecovery.markCorrupt()
             }
         }
     }
 
     function initDefaultGroups() {
         root.groups = [
-            { id: "today", title: "Today", note: "Deploy staging before 3 PM\nReview auth PR\nStandup at 10 AM" },
-            { id: "work", title: "Work", note: "• Fix Docker volume\n• Prepare migration script" }
+            { id: "today", title: "Today", note: "" },
+            { id: "work", title: "Work", note: "" }
         ]
         root.activeNoteId = "today"
         root.activeGroupIndex = 0
@@ -168,6 +182,7 @@ StyledRect {
     }
 
     function writeStorage() {
+        if (!storageRecovery.writesAllowed) return
         var payload = {
             date: new Date().toISOString().slice(0, 10),
             activeNoteId: root.activeNoteId,
@@ -212,6 +227,7 @@ StyledRect {
     }
 
     function requestSave() {
+        if (!storageRecovery.writesAllowed) return
         saveTimer.restart()
     }
 

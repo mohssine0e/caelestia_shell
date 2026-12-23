@@ -144,6 +144,16 @@ Scope {
     }
 
     CustomShortcut {
+        name: "project"
+        description: "Toggle display projection picker"
+        onPressed: {
+            const screenState = ShellState.forActive();
+            if (screenState)
+                screenState.project = !screenState.project;
+        }
+    }
+
+    CustomShortcut {
         name: "timer"
         description: "Toggle pomodoro timer"
         onPressed: {

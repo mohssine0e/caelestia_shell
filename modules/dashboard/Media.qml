@@ -14,7 +14,8 @@ Item {
     required property ScreenState screenState
 
     implicitWidth: Tokens.sizes.dashboard.mediaTabWidth
-    implicitHeight: Tokens.sizes.dashboard.mediaTabHeight
+    // Grow with the lyrics panel so the offset controls are never clipped.
+    implicitHeight: Math.max(Tokens.sizes.dashboard.mediaTabHeight, lyricsPanel.implicitHeight + Tokens.padding.large * 2)
 
     BackgroundShapes {
         anchors.fill: parent

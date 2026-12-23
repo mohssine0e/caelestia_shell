@@ -26,10 +26,14 @@ import context_builder
 import user_facts
 
 _request_id = ""
+_emitted_chunk = False
 
 
 def emit(payload):
     """Attach the originating UI request ID to streamed events."""
+    global _emitted_chunk
+    if payload.get("type") == "chunk" and payload.get("text"):
+        _emitted_chunk = True
     if _request_id:
         payload = dict(payload)
         payload["request_id"] = _request_id
@@ -530,7 +534,7 @@ FOLLOWUP_TRIGGERS = {
 def is_topic_shift(new_question, thread, topic_anchor=""):
     if not thread or len(thread) == 0:
         return False
-    words = re.findall(r'[a-zA-Z0-9_\-\.]+', (new_question or "").lower())
+    words = re.findall(r'[\w\-\.]+', (new_question or "").lower(), re.UNICODE)
     if len(words) <= 4:
         return False
     early_words = set(words[:3])
@@ -539,7 +543,7 @@ def is_topic_shift(new_question, thread, topic_anchor=""):
     thread_text = topic_anchor or ""
     for t in thread:
         thread_text += " " + (t.get("content", "") if isinstance(t, dict) else str(t))
-    thread_tokens = set(re.findall(r'[a-zA-Z0-9_\-\.]{3,}', thread_text.lower()))
+    thread_tokens = set(re.findall(r'[\w\-\.]{3,}', thread_text.lower(), re.UNICODE))
     content_tokens = [w for w in words if len(w) >= 3 and w not in FOLLOWUP_TRIGGERS]
     if len(content_tokens) < 3:
         return False
@@ -650,59 +654,101 @@ def find_relevant_history(current_text, current_prompt):
 
     return best_item
 
+def _parse_title_json(text):
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    clean_title = str(parsed.get("title", "")).strip().strip('"').strip("'")
+    raw_tags = parsed.get("tags", [])
+    clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
+    if not clean_title:
+        return None
+    return {"title": clean_title, "tags": clean_tags}
+
+
 def generate_chat_title_and_tags(prompt_text, answer_text):
     prompt_snippet = (prompt_text or "").strip()[:500]
     answer_snippet = (answer_text or "").strip()[:500]
 
     config = load_config()
-    gemini_key = config.get("gemini_key", "").strip()
+    primary = (config.get("primary") or "gemini").strip().lower()
 
     title_prompt = (
         f"User: {prompt_snippet}\n"
         f"Assistant: {answer_snippet}"
     )
 
-    if gemini_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
-            body = json.dumps({
-                "contents": [{"parts": [{"text": title_prompt}]}],
-                "generationConfig": {
+    result = None
+    if primary == "groq":
+        groq_key = config.get("groq_key", "").strip()
+        if groq_key:
+            try:
+                model_name = GROQ_CANDIDATE_MODELS[0] if GROQ_CANDIDATE_MODELS else "llama-3.3-70b-versatile"
+                body = json.dumps({
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": title_prompt}],
                     "temperature": 0.2,
-                    "maxOutputTokens": 150,
-                    "thinkingConfig": {"thinkingBudget": 0},
-                    "responseMimeType": "application/json",
-                    "responseSchema": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "title": {"type": "STRING", "description": "3 to 5 word topic title"},
-                            "tags": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "1 to 3 lowercase topic tags"}
-                        },
-                        "required": ["title", "tags"]
+                    "max_tokens": 150,
+                    "response_format": {"type": "json_object"}
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {groq_key}",
+                        "User-Agent": "Mozilla/5.0"
+                    },
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    result = _parse_title_json(data["choices"][0]["message"]["content"])
+            except Exception:
+                result = None
+    else:
+        gemini_key = config.get("gemini_key", "").strip()
+        if gemini_key:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
+                body = json.dumps({
+                    "contents": [{"parts": [{"text": title_prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.2,
+                        "maxOutputTokens": 150,
+                        "thinkingConfig": {"thinkingBudget": 0},
+                        "responseMimeType": "application/json",
+                        "responseSchema": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "title": {"type": "STRING", "description": "3 to 5 word topic title"},
+                                "tags": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "1 to 3 lowercase topic tags"}
+                            },
+                            "required": ["title", "tags"]
+                        }
                     }
-                }
-            }).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                content = data["candidates"][0]["content"]["parts"][0]["text"]
-                parsed = json.loads(content)
-                if isinstance(parsed, dict) and "title" in parsed:
-                    clean_title = str(parsed.get("title", "")).strip().strip('"').strip("'")
-                    raw_tags = parsed.get("tags", [])
-                    clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
-                    if clean_title:
-                        return {"title": clean_title, "tags": clean_tags}
-        except Exception:
-            pass
+                }).encode("utf-8")
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    result = _parse_title_json(data["candidates"][0]["content"]["parts"][0]["text"])
+            except Exception:
+                result = None
 
-    # Fallback heuristic
+    if result:
+        return result
+
+    # Fallback heuristic (local, no provider call)
     words = re.sub(r'[\n\r`#*]+', ' ', prompt_snippet).strip().split()
     fallback = " ".join(words[:5]) if len(words) > 5 else " ".join(words)
     return {"title": (fallback.capitalize() or "New Chat"), "tags": ["general"]}
 
 def main():
-    global _request_id
+    global _request_id, _emitted_chunk
+    _emitted_chunk = False
     if len(sys.argv) < 2:
         emit({"type": "error", "error_type": "generic", "message": "Usage: assistant_api.py <action> [args...]"})
         sys.exit(1)
@@ -973,9 +1019,14 @@ def main():
         except urllib.error.HTTPError as e:
             last_http_code = e.code
             last_err_str = str(e)
+            # Never append a second provider's answer to a partial reply.
+            if _emitted_chunk:
+                break
             continue
         except Exception as e:
             last_err_str = str(e)
+            if _emitted_chunk:
+                break
             continue
 
     elapsed_ms = int((time.perf_counter() - start_time) * 1000)

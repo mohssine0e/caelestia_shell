@@ -52,6 +52,12 @@ Singleton {
     property int taskRemainingSeconds: 0
     property int phaseMinutes: 35
 
+    // ── Deadline & persisted session ─────────────────────────────
+    property double _deadlineMs: 0
+    property double _lastAccountedMs: 0
+    property bool _restoringSession: false
+    readonly property string sessionPath: `${Paths.state}/timer_session.json`
+
     function formatDuration(totalMins: int): string {
         if (totalMins <= 0) return "0m";
         const h = Math.floor(totalMins / 60);
@@ -109,27 +115,47 @@ Singleton {
 
     readonly property string formattedTime: formattedSeconds
 
-    // ── Internal 1s Ticker (Work/Break) ──────────────────────────
+    // ── Countdown reconciliation (deadline-based, works after suspend) ──
+    function _accountElapsed(nowMs) {
+        // Task effort is only recorded during work/custom work phases.
+        if (root.mode !== "work" && root.mode !== "custom") {
+            root._lastAccountedMs = nowMs
+            return
+        }
+        if (root._lastAccountedMs <= 0) {
+            root._lastAccountedMs = nowMs
+            return
+        }
+        const elapsedMs = nowMs - root._lastAccountedMs
+        if (elapsedMs < 1000) return
+        const elapsedSec = Math.floor(elapsedMs / 1000)
+        root._lastAccountedMs += elapsedSec * 1000
+        if (root.linkedTaskId.length > 0 && root.taskRemainingSeconds > 0)
+            root.taskRemainingSeconds = Math.max(0, root.taskRemainingSeconds - elapsedSec)
+    }
+
+    function _reconcileCountdown(nowMs) {
+        if (root.mode === "stopwatch" || !root.isRunning) return
+        const now = nowMs || Date.now()
+        root._accountElapsed(now)
+        if (root._deadlineMs <= 0)
+            root._deadlineMs = now + root.remainingSeconds * 1000
+        const remaining = Math.max(0, Math.ceil((root._deadlineMs - now) / 1000))
+        if (remaining !== root.remainingSeconds)
+            root.remainingSeconds = remaining
+        if (remaining <= 0) {
+            root._deadlineMs = 0
+            root.isRunning = false
+            root.onTimerFinished()
+        }
+    }
+
     Timer {
         id: ticker
-        interval: 1000
+        interval: 250
         repeat: true
         running: root.isRunning && root.mode !== "stopwatch"
-        onTriggered: {
-            if (root.remainingSeconds > 1) {
-                root.remainingSeconds -= 1;
-                if (root.taskRemainingSeconds > 1) {
-                    root.taskRemainingSeconds -= 1;
-                }
-            } else {
-                root.remainingSeconds = 0;
-                if (root.taskRemainingSeconds > 0) {
-                    root.taskRemainingSeconds = Math.max(0, root.taskRemainingSeconds - 1);
-                }
-                root.isRunning = false;
-                root.onTimerFinished();
-            }
-        }
+        onTriggered: root._reconcileCountdown(Date.now())
     }
 
     // ── High-frequency Ticker (Stopwatch, ~30 FPS) ───────────────
@@ -218,16 +244,20 @@ Singleton {
                 setPreset("work", 35);
             }
         }
+        root._saveSession();
     }
 
     // ── Public Controls ──────────────────────────────────────────
     function start(): void {
         if (mode === "stopwatch") {
             _stopwatchStart = Date.now();
-        } else if (remainingSeconds <= 0) {
-            reset();
+        } else {
+            if (remainingSeconds <= 0) reset();
+            _deadlineMs = Date.now() + remainingSeconds * 1000;
+            _lastAccountedMs = Date.now();
         }
         isRunning = true;
+        root._saveSession();
     }
 
     function pause(): void {
@@ -235,8 +265,20 @@ Singleton {
             _stopwatchAccumulated += (Date.now() - _stopwatchStart);
             elapsedMillis = Math.floor(_stopwatchAccumulated);
             elapsedSeconds = Math.floor(elapsedMillis / 1000);
+        } else if (isRunning && mode !== "stopwatch") {
+            const now = Date.now();
+            _accountElapsed(now);
+            remainingSeconds = Math.max(0, Math.ceil((_deadlineMs - now) / 1000));
+            _deadlineMs = 0;
+            if (remainingSeconds <= 0) {
+                isRunning = false;
+                root.onTimerFinished();
+                root._saveSession();
+                return;
+            }
         }
         isRunning = false;
+        root._saveSession();
     }
 
     function toggle(): void {
@@ -246,6 +288,8 @@ Singleton {
 
     function reset(): void {
         isRunning = false;
+        _deadlineMs = 0;
+        _lastAccountedMs = 0;
         if (mode === "stopwatch") {
             _stopwatchStart = 0;
             _stopwatchAccumulated = 0;
@@ -264,10 +308,13 @@ Singleton {
         } else {
             remainingSeconds = totalDurationSeconds;
         }
+        root._saveSession();
     }
 
     function setPreset(newMode: string, minutes: int): void {
         isRunning = false;
+        _deadlineMs = 0;
+        _lastAccountedMs = 0;
         mode = newMode;
         if (newMode === "stopwatch") {
             _stopwatchStart = 0;
@@ -280,6 +327,7 @@ Singleton {
             totalDurationSeconds = Math.max(1, minutes) * 60;
             remainingSeconds = totalDurationSeconds;
         }
+        root._saveSession();
     }
 
     // ── Adjust current duration by ±N minutes ────────────────────
@@ -297,6 +345,9 @@ Singleton {
 
         totalDurationSeconds = newTotal;
         remainingSeconds = newRemaining;
+        if (isRunning && mode !== "stopwatch")
+            _deadlineMs = Date.now() + remainingSeconds * 1000;
+        root._saveSession();
     }
 
     function startForTask(taskId: string, title: string, minutes: int): void {
@@ -311,7 +362,10 @@ Singleton {
         mode = "work";
         totalDurationSeconds = phaseMins * 60;
         remainingSeconds = totalDurationSeconds;
+        _deadlineMs = Date.now() + remainingSeconds * 1000;
+        _lastAccountedMs = Date.now();
         isRunning = true;
+        root._saveSession();
     }
 
     function clearLinkedTask(): void {
@@ -319,6 +373,7 @@ Singleton {
         linkedTaskTitle = "";
         taskTotalMinutes = 0;
         taskRemainingSeconds = 0;
+        root._saveSession();
     }
 
     // ── Minimal Timer Objectives ─────────────────────────────────
@@ -380,6 +435,104 @@ Singleton {
         path: `${Paths.state}/timer_objectives.json`
         printErrors: false
         onLoaded: root._loadObjectives()
+    }
+
+    // ── Persisted session (versioned, written on transitions only) ──
+    function _sessionData() {
+        return {
+            version: 1,
+            savedAt: Date.now(),
+            isRunning: root.isRunning,
+            mode: root.mode,
+            remainingSeconds: root.remainingSeconds,
+            totalDurationSeconds: root.totalDurationSeconds,
+            deadlineMs: root.isRunning ? root._deadlineMs : 0,
+            stopwatchAccumulated: root._stopwatchAccumulated,
+            elapsedMillis: root.elapsedMillis,
+            elapsedSeconds: root.elapsedSeconds,
+            linkedTaskId: root.linkedTaskId,
+            linkedTaskTitle: root.linkedTaskTitle,
+            taskTotalMinutes: root.taskTotalMinutes,
+            taskRemainingSeconds: root.taskRemainingSeconds,
+            phaseMinutes: root.phaseMinutes,
+            sessionsToday: root.sessionsToday,
+            sessionDate: root.sessionDate,
+            pomodorosInCycle: root.pomodorosInCycle
+        }
+    }
+
+    function _saveSession() {
+        if (root._restoringSession || !sessionStorage) return
+        sessionStorage.setText(JSON.stringify(root._sessionData(), null, 2))
+    }
+
+    function _restoreSession() {
+        if (!sessionStorage) return
+        const raw = sessionStorage.text()
+        if (!raw || raw.trim().length === 0) return
+        let data
+        try {
+            data = JSON.parse(raw)
+        } catch (e) {
+            return
+        }
+        if (!data || data.version !== 1) return
+        root._restoringSession = true
+        try {
+            const now = Date.now()
+            if (["work", "custom", "break", "shortBreak", "longBreak", "stopwatch"].indexOf(data.mode) !== -1)
+                root.mode = data.mode
+            root.totalDurationSeconds = Math.max(0, Number(data.totalDurationSeconds) || 0)
+            root.phaseMinutes = Math.max(1, Number(data.phaseMinutes) || root.phaseMinutes)
+            root.linkedTaskId = String(data.linkedTaskId || "")
+            root.linkedTaskTitle = String(data.linkedTaskTitle || "")
+            root.taskTotalMinutes = Math.max(0, Number(data.taskTotalMinutes) || 0)
+            root.taskRemainingSeconds = Math.max(0, Number(data.taskRemainingSeconds) || 0)
+            root.sessionsToday = Math.max(0, Number(data.sessionsToday) || 0)
+            root.sessionDate = String(data.sessionDate || "")
+            root.pomodorosInCycle = Math.max(0, Number(data.pomodorosInCycle) || 0)
+            if (root.mode === "stopwatch") {
+                root._stopwatchAccumulated = Math.max(0, Number(data.stopwatchAccumulated) || 0)
+                root.elapsedMillis = Math.floor(root._stopwatchAccumulated)
+                root.elapsedSeconds = Math.floor(root.elapsedMillis / 1000)
+                root.remainingSeconds = 0
+                if (data.isRunning) {
+                    root._stopwatchStart = now
+                    root.isRunning = true
+                } else {
+                    root.isRunning = false
+                }
+            } else {
+                const savedRemaining = Math.max(0, Number(data.remainingSeconds) || 0)
+                const deadline = Number(data.deadlineMs) || 0
+                if (data.isRunning && deadline > now) {
+                    root._deadlineMs = deadline
+                    root._lastAccountedMs = now
+                    root.remainingSeconds = Math.max(0, Math.ceil((deadline - now) / 1000))
+                    root.isRunning = true
+                } else if (data.isRunning && deadline > 0) {
+                    // The deadline passed while the shell was closed: stay finished, no chime.
+                    root._deadlineMs = 0
+                    root._lastAccountedMs = 0
+                    root.remainingSeconds = 0
+                    root.isRunning = false
+                } else {
+                    root._deadlineMs = 0
+                    root._lastAccountedMs = 0
+                    root.remainingSeconds = savedRemaining
+                    root.isRunning = false
+                }
+            }
+        } finally {
+            root._restoringSession = false
+        }
+    }
+
+    FileView {
+        id: sessionStorage
+        path: root.sessionPath
+        printErrors: false
+        onLoaded: root._restoreSession()
     }
 
     IpcHandler {
