@@ -88,8 +88,8 @@ The binding lives in the Hyprland config outside this repository.
 ### Bar, dashboard and tools
 
 The bar carries the clock with a focus-timer popout. The dashboard has tabs for
-Dashboard (user, uptime, clock and calendar), Media, Performance, Prayer and Jobs
-(AgentRouter daily check-in state and systemd user-timer schedule). The shell also includes
+Dashboard (user, uptime, clock and calendar), Media, Performance and Prayer.
+The shell also includes
 the launcher, notifications, OSD, session menu, sidebar, utilities drawer and nexus settings
 hub. Wallpaper and colour scheme come from the `caelestia` CLI, which writes a dynamic
 Material 3 palette to `~/.local/state/caelestia/scheme.json`.
