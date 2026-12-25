@@ -25,6 +25,20 @@ Rectangle {
     property bool deletionEnabled: true
     signal lessonsChanged()
     signal deleteRequested()
+    signal lessonMoved(string lessonId, string topic)
+    signal relatedRequested(string lessonId, string topic)
+    property var allTopics: []
+    property var allLessons: []
+    readonly property var relatedLessons: {
+        const ids = root.relatedLessonIds.split(",").map(item => item.trim()).filter(item => item.length > 0);
+        const result = [];
+        for (const id of ids) {
+            const found = (root.allLessons || []).find(item => item.id === id);
+            if (found)
+                result.push(found);
+        }
+        return result;
+    }
     property string rawMarkdown: ""
     property string revision: ""
     property string lessonTitle: ""
@@ -66,6 +80,9 @@ Rectangle {
     property string requestId: ""
     property var externalReview: null
     property string _loadedLessonId: ""
+    property string relatedLessonIds: ""
+    property string moveError: ""
+    property bool moving: false
     property var suggestions: []
     property bool canUndo: false
     property var pending: ({})
@@ -315,13 +332,27 @@ Rectangle {
                 return
             }
             if (!result.success) {
-                root.errorMessage = result.error || qsTr("Lesson action failed.")
+                if (root.pending.action === "move-lesson") {
+                    root.moving = false
+                    root.moveError = result.error || qsTr("The lesson could not be moved.")
+                } else {
+                    root.errorMessage = result.error || qsTr("Lesson action failed.")
+                }
                 return
             }
             root.rawMarkdown = result.content || ""
             root.revision = result.revision || ""
             root.lessonTitle = result.lesson?.title || ""
             root.lessonTopic = result.lesson?.topic || ""
+            root.relatedLessonIds = (result.lesson?.related || []).join(", ")
+            if (root.pending.action === "move-lesson") {
+                root.moveError = ""
+                root.moving = false
+                root.lessonsChanged()
+                if (result.lesson_id)
+                    root.lessonMoved(result.lesson_id, result.topic || "")
+                return
+            }
             root.suggestions = result.suggestions || []
             root.canUndo = !!result.can_undo
             root._loadedLessonId = root.lessonId
@@ -584,6 +615,9 @@ Rectangle {
         root.requestId = ""
         root.lessonTitle = ""
         root.lessonTopic = ""
+        root.relatedLessonIds = ""
+        root.moving = false
+        root.moveError = ""
         root.suggestions = []
         root.revision = ""
         root._loadedLessonId = ""
@@ -707,6 +741,13 @@ Rectangle {
                     onTriggered: root.editMode = false
                 }
                 HeaderAction {
+                    actionIcon: "drive_file_move"
+                    label: qsTr("Move")
+                    visible: !root.readOnly && !root.editMode
+                    enabled: !root.busy
+                    onTriggered: root.moving = !root.moving
+                }
+                HeaderAction {
                     actionIcon: "delete_outline"
                     label: root.deletePending ? qsTr("Confirm delete") : qsTr("Delete lesson")
                     visible: !root.readOnly
@@ -723,6 +764,142 @@ Rectangle {
             color: Colours.palette.m3error
             font: Tokens.font.body.small
             wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.relatedLessons.length > 0
+            spacing: 6
+            StyledText {
+                text: qsTr("Related")
+                color: Colours.palette.m3onSurfaceVariant
+                font: Tokens.font.label.small
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 5
+                Repeater {
+                    model: root.relatedLessons
+                    delegate: Rectangle {
+                        id: relatedChip
+                        required property var modelData
+                        implicitWidth: relatedLabel.implicitWidth + 14
+                        implicitHeight: 22
+                        radius: 6
+                        color: Colours.palette.m3surfaceContainerHigh
+                        StyledText {
+                            id: relatedLabel
+                            anchors.centerIn: parent
+                            text: relatedChip.modelData.topic + " · " + relatedChip.modelData.subconcept
+                            color: Colours.palette.m3onSurface
+                            font: Tokens.font.label.small
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.relatedRequested(relatedChip.modelData.id, relatedChip.modelData.topic)
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            id: movePanel
+            Layout.fillWidth: true
+            visible: root.moving && !root.readOnly && !root.editMode
+            implicitHeight: moveColumn.implicitHeight + 16
+            radius: Tokens.rounding.small
+            color: Colours.palette.m3surfaceContainerLow
+            border.width: 1
+            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
+            ColumnLayout {
+                id: moveColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 8
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    StyledText {
+                        text: qsTr("Move to course")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.label.small
+                    }
+                    TextInput {
+                        id: moveCourseInput
+                        Layout.fillWidth: true
+                        text: root.lessonTopic
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.body.small
+                        selectByMouse: true
+                        clip: true
+                        enabled: !root.busy
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 1
+                            color: moveCourseInput.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.7)
+                        }
+                    }
+                    CompactButton {
+                        text: root.busy ? qsTr("Moving…") : qsTr("Move")
+                        type: ButtonBase.Tonal
+                        enabled: !root.busy && !!moveCourseInput.text.trim()
+                        onClicked: {
+                            root.moveError = ""
+                            root.run("move-lesson", { course: moveCourseInput.text.trim() })
+                        }
+                    }
+                    CompactButton {
+                        text: qsTr("Cancel")
+                        type: ButtonBase.Text
+                        enabled: !root.busy
+                        onClicked: root.moving = false
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Repeater {
+                        model: root.allTopics
+                        delegate: Rectangle {
+                            id: moveTopicChip
+                            required property var modelData
+                            implicitWidth: moveTopicLabel.implicitWidth + 14
+                            implicitHeight: 22
+                            radius: 6
+                            color: moveCourseInput.text.trim().toLowerCase() === modelData.toLowerCase()
+                                ? Colours.palette.m3secondaryContainer : Colours.palette.m3surfaceContainerHigh
+                            StyledText {
+                                id: moveTopicLabel
+                                anchors.centerIn: parent
+                                text: moveTopicChip.modelData
+                                color: Colours.palette.m3onSurface
+                                font: Tokens.font.label.small
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    moveCourseInput.text = moveTopicChip.modelData
+                                    root.moveError = ""
+                                }
+                            }
+                        }
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: !!root.moveError
+                    text: root.moveError
+                    color: Colours.palette.m3error
+                    font: Tokens.font.label.small
+                    wrapMode: Text.Wrap
+                }
+            }
         }
 
         Rectangle {

@@ -1309,7 +1309,7 @@ def provider_status(_: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _run_provider(system_prompt: str, raw: str) -> tuple[str, str]:
+def _run_provider(system_prompt: str, raw: str, fast: bool = False) -> tuple[str, str]:
     import assistant_api
     from assistant_common import load_config
 
@@ -1317,6 +1317,8 @@ def _run_provider(system_prompt: str, raw: str) -> tuple[str, str]:
     primary = str(config.get("primary", "gemini")).lower()
     gemini_key = str(config.get("gemini_key", "")).strip()
     groq_key = str(config.get("groq_key", "")).strip()
+    gemini_models = assistant_api.GEMINI_FAST_MODELS if fast else None
+    groq_models = assistant_api.GROQ_FAST_MODELS if fast else None
     providers: list[tuple[str, str]] = []
     if primary == "groq":
         if groq_key:
@@ -1340,9 +1342,9 @@ def _run_provider(system_prompt: str, raw: str) -> tuple[str, str]:
             chunks.clear()
             try:
                 if provider == "gemini":
-                    assistant_api.stream_gemini(key, system_prompt, raw)
+                    assistant_api.stream_gemini(key, system_prompt, raw, models=gemini_models)
                 else:
-                    assistant_api.stream_groq(key, system_prompt, raw)
+                    assistant_api.stream_groq(key, system_prompt, raw, models=groq_models)
                 result = "".join(chunks).strip()
                 if not result:
                     raise RuntimeError("The AI provider returned an empty note.")

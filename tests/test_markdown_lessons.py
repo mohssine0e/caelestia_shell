@@ -80,6 +80,9 @@ class MarkdownLessonsTest(unittest.TestCase):
         self.assertNotIn('03-examples.md', (course / 'course.json').read_text())
 
     def test_create_manual_lesson_and_course(self):
+        self.provider({'mode': 'new_course', 'course': 'General', 'lesson_title': 'First note',
+                       'lesson_id': '', 'related_lesson_ids': [],
+                       'content': '## First note\n\nSome **text**.\n\n```text\necho hi\n```'})
         created = lessons.create_lesson({
             'content': '## First note\n\nSome **text**.\n\n```text\necho hi\n```',
         })
@@ -94,10 +97,16 @@ class MarkdownLessonsTest(unittest.TestCase):
         manifest = json.loads((lessons.ROOT / 'general' / 'course.json').read_text(encoding='utf-8'))
         self.assertEqual(['01-first-note.md'], manifest['lessons'])
 
+        self.provider({'mode': 'new_course', 'course': 'Docker', 'lesson_title': 'Docker run',
+                       'lesson_id': '', 'related_lesson_ids': [],
+                       'content': 'Docker run: docker ps shows containers.'})
         second = lessons.create_lesson({'content': 'Docker run: docker ps shows containers.'})
         self.assertEqual('Docker', second['topic'])
         self.assertTrue(second['title'].startswith('Docker run'))
 
+        self.provider({'mode': 'new_lesson', 'course': 'General', 'lesson_title': 'First note',
+                       'lesson_id': '', 'related_lesson_ids': [],
+                       'content': 'Another text.'})
         duplicate = lessons.create_lesson({'content': '## First note\n\nAnother text.'})
         self.assertNotEqual(created['lesson_id'], duplicate['lesson_id'])
         self.assertEqual('general-first-note-2', duplicate['lesson_id'])
@@ -376,6 +385,150 @@ class MarkdownLessonsTest(unittest.TestCase):
         new_text = (course / new_name).read_text()
         self.assertIn('order: 30', new_text)
         self.assertIn('id: docker-troubleshooting', new_text)
+
+
+    def test_pasted_note_proposes_new_course_before_saving(self):
+        self.provider({'title': 'Linux Essential Commands', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Basics\n\nLinux commands.\n\n```bash\nls\n```'},
+            {'subconcept': 'Text', 'title': 'Text',
+             'content': '## Text\n\ngrep basics.\n\n```bash\ngrep x\n```'},
+        ]})
+        linux = lessons.generate_course({'topic': 'Linux Essential Commands'})
+        pasted = ('1. Qu’est-ce qu’un système embarqué ?C’est un ordinateur intégré (ABS, fumée), '
+                  'avec Linux et C sur Raspberry Pi Zero W.   \nPolycopié complet.pdf\n+ 1')
+        cleaned = ('## Qu’est-ce qu’un système embarqué ?\n\nUn ordinateur intégré avec des limites '
+                   'de mémoire, d’énergie et de temps.\n\n## Pourquoi Raspberry Pi Zero W ?\n\n'
+                   'Linux et C sur 1 cœur pour observer priorités et retards.')
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'mode': 'new_course', 'course': 'Systèmes embarqués',
+            'lesson_title': 'Introduction aux systèmes embarqués',
+            'lesson_id': '', 'related_lesson_ids': [linux['lesson_id']],
+            'content': cleaned,
+        }), 'mock')) as provider:
+            proposal = lessons.propose_note({'content': pasted})['proposal']
+        self.assertTrue(provider.call_args.kwargs.get('fast'))
+        payload = json.loads(provider.call_args.args[1])
+        self.assertIn('Linux Essential Commands', json.dumps(payload['courses']))
+        self.assertEqual('new_course', proposal['mode'])
+        self.assertEqual('Systèmes embarqués', proposal['course'])
+        self.assertEqual([linux['lesson_id']], proposal['related_lesson_ids'])
+        self.assertIn('Polycopié', pasted)
+        self.assertNotIn('Polycopié', proposal['content'])
+        # Nothing was written before approval.
+        self.assertEqual(2, len(lessons.lessons()))
+        self.assertEqual(['Linux Essential Commands'], list({e['topic'] for e in lessons.lessons()}))
+
+        applied = lessons.apply_note({
+            'mode': proposal['mode'], 'course': proposal['course'],
+            'lesson_title': proposal['lesson_title'], 'lesson_id': proposal['lesson_id'],
+            'related_lesson_ids': proposal['related_lesson_ids'], 'content': proposal['content'],
+        })
+        self.assertEqual('created', applied['action'])
+        self.assertEqual('Systèmes embarqués', applied['topic'])
+        self.assertIn('systemes-embarques', applied['lesson_id'])
+        saved = lessons.response(applied['lesson_id'])['content']
+        self.assertIn('# Introduction aux systèmes embarqués', saved)
+        self.assertIn(linux['lesson_id'], saved)
+        self.assertNotIn('Polycopié', saved)
+
+        # A follow-up paste for the same course is proposed as a new lesson there.
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'mode': 'new_lesson', 'course': 'Systèmes embarqués',
+            'lesson_title': 'Ordonnancement temps réel',
+            'lesson_id': '', 'related_lesson_ids': [],
+            'content': 'GPOS vs RTOS : délais bornés.',
+        }), 'mock')):
+            second = lessons.propose_note({'content': 'GPOS vs RTOS'})['proposal']
+        self.assertEqual('new_lesson', second['mode'])
+        self.assertEqual('Systèmes embarqués', second['course'])
+        saved_second = lessons.apply_note({
+            'mode': second['mode'], 'course': second['course'],
+            'lesson_title': second['lesson_title'], 'lesson_id': '',
+            'related_lesson_ids': [], 'content': second['content'],
+        })
+        self.assertEqual('Systèmes embarqués', saved_second['topic'])
+        self.assertEqual(2, len(lessons.find_topic('Systèmes embarqués')))
+
+    def test_filing_falls_back_to_local_cleanup_when_provider_fails(self):
+        self.provider({'title': 'Linux Essential Commands', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Basics\n\nLinux commands.\n\n```bash\nls\n```'},
+            {'subconcept': 'Text', 'title': 'Text',
+             'content': '## Text\n\ngrep basics.\n\n```bash\ngrep x\n```'},
+        ]})
+        lessons.generate_course({'topic': 'Linux Essential Commands'})
+        pasted = ('1. Qu’est-ce qu’un système embarqué ?C’est un ordinateur intégré avec Linux et C.   \n'
+                  'Polycopié complet.pdf\n+ 1\n\n2. Pourquoi le Raspberry Pi ?\nAvec Linux et C.')
+        with patch.object(lessons.notes_backend, '_run_provider', side_effect=RuntimeError('offline')):
+            proposal = lessons.propose_note({'content': pasted})['proposal']
+        self.assertEqual('new_course', proposal['mode'])
+        self.assertNotEqual('Linux Essential Commands', proposal['course'])
+        self.assertNotIn('Polycopié', proposal['content'])
+        self.assertNotIn('\n+ 1\n', proposal['content'])
+        self.assertIn('système embarqué ?\nC’est', proposal['content'])
+        self.assertEqual(0, len(lessons.find_topic('Linux Essential Commands')) - 2)
+
+    def test_apply_note_append_and_move_lesson(self):
+        self.provider({'title': 'Docker', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Containers\n\nDocker runs containers.\n\n```bash\ndocker ps\n```'},
+            {'subconcept': 'Networking', 'title': 'Networking',
+             'content': '## Compose networks\n\nCompose creates networks.\n\n```yaml\nservices: {}\n```'},
+        ]})
+        created = lessons.generate_course({'topic': 'Docker'})
+        target = created['lesson_id']
+        original = lessons.response(target)['content']
+        appended = lessons.apply_note({
+            'mode': 'append_lesson', 'course': 'Docker', 'lesson_title': 'Volumes',
+            'lesson_id': target, 'content': '- Use `docker volume ls` for volumes.',
+        })
+        self.assertEqual('appended', appended['action'])
+        updated = lessons.response(target)['content']
+        self.assertIn('## Volumes', updated)
+        self.assertIn('docker volume ls', updated)
+        self.assertEqual(original, (lessons.BACKUP_ROOT.rglob('*.md')).__next__().read_text(encoding='utf-8'))
+        # Appending with a non-existent lesson id is refused.
+        with self.assertRaises(ValueError):
+            lessons.apply_note({'mode': 'append_lesson', 'course': 'Docker',
+                                'lesson_title': 'X', 'lesson_id': 'missing', 'content': 'y'})
+        # Append into a read-only capture is impossible (not in writable map).
+        # Move the lesson into an existing course.
+        moved = lessons.move_lesson({'id': target, 'course': 'Docker'})
+        self.assertFalse(moved['moved'])
+        second_id = created['lessons'][1]['id']
+        moved = lessons.move_lesson({'id': second_id, 'course': 'Docker Deep Dive'})
+        self.assertTrue(moved['moved'])
+        self.assertEqual('Docker Deep Dive', moved['topic'])
+        self.assertTrue((lessons.ROOT / 'docker-deep-dive' / 'course.json').exists())
+        manifest = json.loads((lessons.ROOT / 'docker' / 'course.json').read_text(encoding='utf-8'))
+        self.assertNotIn('02-networking.md', manifest['lessons'])
+        self.assertEqual(1, len(lessons.find_topic('Docker')))
+        # Move into existing course again.
+        moved_back = lessons.move_lesson({'id': moved['lesson_id'], 'course': 'Docker'})
+        self.assertEqual('Docker', moved_back['topic'])
+        self.assertEqual(2, len(lessons.find_topic('Docker')))
+        self.assertFalse((lessons.ROOT / 'docker-deep-dive').exists())
+
+    def test_validate_filing_rejects_invented_ids_and_bad_courses(self):
+        self.provider({'title': 'Docker', 'lessons': [
+            {'subconcept': 'Basics', 'title': 'Basics',
+             'content': '## Containers\n\nDocker runs containers.\n\n```bash\ndocker ps\n```'},
+            {'subconcept': 'Networking', 'title': 'Networking',
+             'content': '## Compose networks\n\nCompose creates networks.\n\n```yaml\nservices: {}\n```'},
+        ]})
+        lessons.generate_course({'topic': 'Docker'})
+        actual = {e['id'] for e in lessons.lessons()}
+        with patch.object(lessons.notes_backend, '_run_provider', return_value=(json.dumps({
+            'mode': 'append_lesson', 'course': 'Docker', 'lesson_id': 'invented-id',
+            'lesson_title': 'Note', 'related_lesson_ids': ['invented', 'also-fake'],
+            'content': 'Some text.',
+        }), 'mock')):
+            proposal = lessons.propose_note({'content': 'Some text.'})['proposal']
+        self.assertNotEqual('append_lesson', proposal['mode'])
+        self.assertEqual('new_lesson', proposal['mode'])
+        self.assertEqual([], proposal['related_lesson_ids'])
+        self.assertEqual(actual, {e['id'] for e in lessons.lessons()})
 
 
 if __name__ == '__main__':

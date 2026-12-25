@@ -41,6 +41,16 @@ GROQ_CANDIDATE_MODELS = [
     "openai/gpt-oss-120b"
 ]
 
+# Low-latency models for small classification / routing calls.
+GEMINI_FAST_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite"
+]
+
+GROQ_FAST_MODELS = [
+    "openai/gpt-oss-20b"
+]
+
 # ---------------------------------------------------------
 # Regex & Stop Words
 # ---------------------------------------------------------

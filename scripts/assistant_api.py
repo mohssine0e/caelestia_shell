@@ -225,6 +225,15 @@ GROQ_CANDIDATE_MODELS = [
     "openai/gpt-oss-20b"
 ]
 
+GEMINI_FAST_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite"
+]
+
+GROQ_FAST_MODELS = [
+    "openai/gpt-oss-20b"
+]
+
 def build_gemini_payload(system_instruction, user_text, contents=None, gen_config=None):
     """Trusted rules go in Gemini's systemInstruction field; user content stays in contents."""
     payload = {
@@ -246,9 +255,9 @@ def build_groq_messages(system_instruction, user_text, messages=None):
     return out
 
 
-def stream_gemini(api_key, system_instruction, user_text, contents=None):
+def stream_gemini(api_key, system_instruction, user_text, contents=None, models=None):
     last_err = None
-    for model_name in GEMINI_CANDIDATE_MODELS:
+    for model_name in (models or GEMINI_CANDIDATE_MODELS):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?alt=sse&key={api_key}"
         gen_config = {
             "temperature": 0.4,
@@ -301,10 +310,10 @@ def stream_gemini(api_key, system_instruction, user_text, contents=None):
         raise last_err
     return False
 
-def stream_groq(api_key, system_instruction, user_text, messages=None):
+def stream_groq(api_key, system_instruction, user_text, messages=None, models=None):
     url = "https://api.groq.com/openai/v1/chat/completions"
     last_err = None
-    for model_name in GROQ_CANDIDATE_MODELS:
+    for model_name in (models or GROQ_CANDIDATE_MODELS):
         payload = {
             "model": model_name,
             "messages": build_groq_messages(system_instruction, user_text, messages),
