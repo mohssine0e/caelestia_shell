@@ -73,6 +73,7 @@ public:
     [[nodiscard]] QString body() const;
     [[nodiscard]] QString appIcon() const;
     [[nodiscard]] QString appName() const;
+    [[nodiscard]] QString groupKey() const;
     [[nodiscard]] QString image() const;
     [[nodiscard]] QVariantMap hints() const;
     [[nodiscard]] int progress() const;

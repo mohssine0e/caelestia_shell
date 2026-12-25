@@ -178,7 +178,7 @@ NotifData* NotifStore::add(QObject* backer, bool popup) {
             popups->offer(notif);
     }
 
-    enforceLimits({ notif->m_appName });
+    enforceLimits({ notif->groupKey() });
     return notif;
 }
 
@@ -201,7 +201,7 @@ void NotifStore::closePopup(NotifData* notif) {
 void NotifStore::enforceLimits(const QSet<QString>& groups) {
     for (const auto& group : groups) {
         evict(k_maxPerGroup, [&group](const NotifData* n) {
-            return n->m_appName == group;
+            return n->groupKey() == group;
         });
     }
     evict(k_maxTotal, [](const NotifData*) {
@@ -364,7 +364,7 @@ void NotifStore::loadNotifs() {
 
     QSet<QString> groups;
     for (const auto* notif : std::as_const(m_notifs))
-        groups << notif->m_appName;
+        groups << notif->groupKey();
     enforceLimits(groups);
 }
 

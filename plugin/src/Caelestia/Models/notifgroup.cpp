@@ -5,9 +5,10 @@
 
 namespace caelestia::shell::models {
 
-NotifGroup::NotifGroup(QString appName, QObject* parent)
+NotifGroup::NotifGroup(QString appName, QString key, QObject* parent)
     : util::RefGated(parent)
-    , m_appName(std::move(appName)) {}
+    , m_appName(std::move(appName))
+    , m_key(std::move(key)) {}
 
 QString NotifGroup::appName() const {
     return m_appName;

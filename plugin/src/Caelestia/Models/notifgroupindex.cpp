@@ -24,10 +24,11 @@ bool NotifGroupIndex::contains(const NotifData* notif) const {
 }
 
 bool NotifGroupIndex::add(NotifData* notif) {
-    auto*& group = m_byName[notif->appName()];
+    const auto key = notif->groupKey();
+    auto*& group = m_byKey[key];
     const auto created = !group;
     if (created) {
-        group = new NotifGroup(notif->appName(), m_owner);
+        group = new NotifGroup(notif->appName(), key, m_owner);
         m_list.prepend(group);
     }
 
@@ -46,7 +47,7 @@ bool NotifGroupIndex::remove(NotifData* notif) {
         return reposition(group, false);
 
     m_list.removeOne(group);
-    m_byName.remove(group->m_appName);
+    m_byKey.remove(group->m_key);
     group->release();
     return true;
 }

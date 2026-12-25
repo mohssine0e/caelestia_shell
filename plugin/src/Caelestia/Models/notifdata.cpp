@@ -148,6 +148,14 @@ QString NotifData::appName() const {
     return m_appName;
 }
 
+QString NotifData::groupKey() const {
+    const auto source = !m_originalImage.isEmpty() ? m_originalImage
+        : !m_originalAppIcon.isEmpty()          ? m_originalAppIcon
+        : !m_image.isEmpty()                    ? m_image
+                                                : m_appIcon;
+    return source.isEmpty() ? m_appName : m_appName + QChar(0x1f) + source;
+}
+
 QString NotifData::image() const {
     return m_image;
 }

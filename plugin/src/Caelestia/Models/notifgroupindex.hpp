@@ -25,7 +25,7 @@ public:
 private:
     QObject* m_owner;
     QList<NotifGroup*> m_list;
-    QHash<QString, NotifGroup*> m_byName;
+    QHash<QString, NotifGroup*> m_byKey;
     QHash<const NotifData*, NotifGroup*> m_byNotif;
 
     bool reposition(NotifGroup* group, bool tiesFirst);

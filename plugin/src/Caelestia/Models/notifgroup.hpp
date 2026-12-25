@@ -21,7 +21,7 @@ class NotifGroup : public util::RefGated {
     Q_PROPERTY(QQmlListProperty<caelestia::shell::models::NotifData> notifs READ notifs NOTIFY notifsChanged)
 
 public:
-    NotifGroup(QString appName, QObject* parent);
+    NotifGroup(QString appName, QString key, QObject* parent);
 
     [[nodiscard]] QString appName() const;
     [[nodiscard]] QString image() const;
@@ -40,6 +40,7 @@ signals:
 
 private:
     QString m_appName;
+    QString m_key;
     NotifData* m_imageSource = nullptr;
     NotifData* m_iconSource = nullptr;
     NotifData::Urgency m_urgency = NotifData::Urgency::Normal;
