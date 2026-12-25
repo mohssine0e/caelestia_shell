@@ -20,8 +20,9 @@ class MarkdownLessonsTest(unittest.TestCase):
         self.root_patch = patch.object(lessons, 'ROOT', root / 'notes')
         self.state_patch = patch.object(lessons, 'STATE', root / 'state.json')
         self.local_patch = patch.object(lessons, 'LOCAL_ROOT', root / 'local')
+        self.backup_patch = patch.object(lessons, 'BACKUP_ROOT', root / 'backups')
         self.secrets_patch = patch.object(lessons.notes_backend, '_detect_sensitive_content', return_value='')
-        for active in (self.root_patch, self.state_patch, self.local_patch, self.secrets_patch):
+        for active in (self.root_patch, self.state_patch, self.local_patch, self.backup_patch, self.secrets_patch):
             active.start()
             self.addCleanup(active.stop)
 
@@ -68,6 +69,9 @@ class MarkdownLessonsTest(unittest.TestCase):
         self.assertEqual(original['content'], lessons.response(first)['content'])
         accepted = lessons.accept({'id': first, 'request_id': proposal['request_id']}, True)
         self.assertIn('Watch out', accepted['content'])
+        backups = list(lessons.BACKUP_ROOT.rglob('*.md'))
+        self.assertEqual(1, len(backups))
+        self.assertEqual(original['content'], backups[0].read_text(encoding='utf-8'))
         self.assertEqual(3, len(lessons.lessons()))
         self.assertIn('03-examples.md', (course / 'course.json').read_text())
         reverted = lessons.undo({'id': first})

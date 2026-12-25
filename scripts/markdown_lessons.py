@@ -26,6 +26,8 @@ LOCAL_ROOT = Path(os.environ.get('CAELESTIA_LOCAL_LESSONS_DIR',
     Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'markdown')).resolve()
 STATE = Path(os.environ.get('CAELESTIA_LESSONS_STATE',
     Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'lesson_state.json')).expanduser()
+BACKUP_ROOT = Path(os.environ.get('CAELESTIA_LESSONS_BACKUPS_DIR',
+    Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local' / 'share')) / 'caelestia' / 'notes' / 'lesson_backups')).expanduser().resolve()
 META = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 HEADING = re.compile(r'^## (.+?)\s*$', re.M)
 SLUG = re.compile(r'[^a-z0-9]+')
@@ -106,7 +108,8 @@ def digest(text: str) -> str:
 
 def atomic_write(path: Path, text: str) -> None:
     private = (path == STATE or ROOT == path or ROOT in path.parents
-               or LOCAL_ROOT == path or LOCAL_ROOT in path.parents)
+               or LOCAL_ROOT == path or LOCAL_ROOT in path.parents
+               or BACKUP_ROOT == path or BACKUP_ROOT in path.parents)
     path.parent.mkdir(mode=0o700 if private else 0o755, parents=True, exist_ok=True)
     if ROOT == path or ROOT in path.parents:
         directory = path.parent
@@ -126,6 +129,19 @@ def atomic_write(path: Path, text: str) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def backup_lesson(path: Path, text: str) -> Path:
+    """Save a dated copy of a lesson before an AI edit changes it."""
+    now = datetime.now()
+    folder = BACKUP_ROOT / now.strftime('%Y-%m-%d') / path.parent.name
+    target = folder / f'{now.strftime("%H%M%S")}-{path.name}'
+    counter = 2
+    while target.exists():
+        target = folder / f'{now.strftime("%H%M%S")}-{counter}-{path.name}'
+        counter += 1
+    atomic_write(target, text)
+    return target
 
 
 def metadata(text: str) -> dict[str, str] | None:
@@ -1271,6 +1287,7 @@ def _accept_locked(payload: dict[str, Any], all_items: bool = False) -> str:
     if (updated == current and not new_files) or metadata(updated) is None or metadata(updated)['id'] != entry['id']:
         raise ValueError('The proposal did not produce a valid lesson.')
     if updated != current:
+        backup_lesson(path, current)
         atomic_write(path, updated)
     for destination, content in new_files:
         atomic_write(destination, content)

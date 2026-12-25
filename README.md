@@ -205,7 +205,8 @@ blocks and `toolcard` blocks. The newest captures are also written to a read-onl
 
 Ask AI and Fill gaps draft edits as proposals: each add, replace or remove is shown as a
 Before/After card that you accept or dismiss, with Accept all and Undo of the last accepted
-batch. Nothing is written until accepted, and acceptance fails if the lesson changed on
+batch. Nothing is written until accepted; before an accepted AI edit changes a lesson, a
+dated copy is saved under `~/.local/share/caelestia/notes/lesson_backups/<date>`. Acceptance fails if the lesson changed on
 disk since it was opened. Manual edit mode likewise refuses to save if the revision hash
 moved, the frontmatter id changed, or the content exceeds 200,000 characters. A typed topic
 generates a 2–20 lesson Markdown course. Delete moves a lesson or topic to
