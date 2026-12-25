@@ -47,7 +47,6 @@ Item {
     property bool pauseGrace: false
     property bool loadingDelayPassed: false
     property int currentIndex: -1
-    property int displayIndex: -1
     property bool rolling: false
     readonly property bool translationOn: LyricsSource.translationActive
     readonly property bool translationRow: root.translationOn && !root.rolling
@@ -84,6 +83,11 @@ Item {
     property var wordsNext: []
     property int lineCurr: -1
     property int lineNext: -1
+    // Cached line times so the frame loop reads numbers instead of searching the line list.
+    property real lineCurrStart: NaN
+    property real lineCurrEnd: NaN
+    property real lineNextStart: NaN
+    property real lineNextEnd: NaN
     // Song clock for karaoke: player position minus offset plus the Better Lyrics lead
     // (150 ms for word-synced lyrics, 115 ms for line-synced ones).
     property real playTime: 0
@@ -148,13 +152,22 @@ Item {
         root.playTime = p ? Number(p.position) - LyricsSource.offset + root.karaokeLead() : 0;
     }
 
+    function refreshLineTimes(): void {
+        const c = root.lineCurr;
+        const n = root.lineNext;
+        root.lineCurrStart = c >= 0 ? LyricsSource.lineStartForIndex(c) : NaN;
+        root.lineCurrEnd = c >= 0 ? LyricsSource.lineEndForIndex(c) : NaN;
+        root.lineNextStart = n >= 0 ? LyricsSource.lineStartForIndex(n) : NaN;
+        root.lineNextEnd = n >= 0 ? LyricsSource.lineEndForIndex(n) : NaN;
+    }
+
     function syncImmediate(): void {
         rollAnim.stop();
         root.rolling = false;
         root.rollProgress = 0.0;
-        root.displayIndex = root.currentIndex;
         root.lineCurr = root.currentIndex;
         root.lineNext = root.currentIndex + 1;
+        root.refreshLineTimes();
         root.updatePlayTime();
 
         if (root.mode === "loading") {
@@ -202,7 +215,7 @@ Item {
         root.wordsNext = LyricsSource.wordsForIndex(newIdx);
         root.lineCurr = oldIdx;
         root.lineNext = newIdx;
-        root.displayIndex = newIdx;
+        root.refreshLineTimes();
         root.rolling = true;
 
         rollAnim.restart();
@@ -246,13 +259,17 @@ Item {
         root.scheduleTick();
     }
 
-    // Smooth clock for the karaoke word sweep, the glow decay and the line scale-in.
+    // Smooth clock for the karaoke word sweep, the glow decay and the line scale-in. It runs at
+    // 60 fps only while the active line has word timing, a roll is moving, or the line is still
+    // in its 166 ms scale-in; plain line-synced lines use the line ticker instead.
     Timer {
         id: frameTimer
 
         interval: 16
         repeat: true
         running: root.playback === "playing" && root.lyricsShown && root.mode === "lyrics" && root.status === "synced"
+            && (root.wordsCurr.length > 0 || root.rolling
+                || (root.lineCurr >= 0 && root.playTime - root.lineCurrStart < 0.2))
         onTriggered: root.updatePlayTime()
     }
 
@@ -367,6 +384,7 @@ Item {
             const idx = root.currentIndex;
             root.lineNext = idx + 1;
             root.wordsNext = root.translationOn ? [] : LyricsSource.wordsForIndex(idx + 1);
+            root.refreshLineTimes();
             root.rollProgress = 0.0;
             root.rolling = false;
         }
@@ -503,7 +521,8 @@ Item {
                         id: wordMask
 
                         visible: false
-                        layer.enabled: true
+                        // Only lit words need a mask texture; unlit words draw nothing extra.
+                        layer.enabled: litText.visible
                         width: dimText.implicitWidth
                         height: dimText.implicitHeight
                         gradient: Gradient {
@@ -540,7 +559,6 @@ Item {
         property bool rtl: false
         property real lineStart: NaN
         property real lineEnd: NaN
-        property bool blurred: false
         property color dimColor: Colours.palette.m3onSurfaceVariant
         property color litColor: Colours.palette.m3primary
         property real targetCenterY: 0
@@ -583,13 +601,6 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
-            layer.enabled: rowItem.blurred && visible
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 0.22
-                blurMax: 8
-                autoPaddingEnabled: false
-            }
         }
     }
 
@@ -604,15 +615,15 @@ Item {
             words: root.wordsCurr
             karaoke: !root.rolling && root.mode === "lyrics"
             rtl: root.arabic
-            lineStart: root.lineCurr >= 0 ? LyricsSource.lineStartForIndex(root.lineCurr) : NaN
-            lineEnd: root.lineCurr >= 0 ? LyricsSource.lineEndForIndex(root.lineCurr) : NaN
+            lineStart: root.lineCurrStart
+            lineEnd: root.lineCurrEnd
             dimColor: Colours.palette.m3onSurfaceVariant
             litColor: Colours.palette.m3primary
             targetCenterY: root.yCenter - root.shiftY
             scaleFactor: root.rolling
                 ? 1.0 - root.rollProgress * (1.0 - root.scaleSide)
                 : (root.mode === "lyrics" && root.lineCurr >= 0
-                    ? Logic.lineScale(LyricsSource.lineStartForIndex(root.lineCurr), root.playTime)
+                    ? Logic.lineScale(root.lineCurrStart, root.playTime)
                     : 1.0)
             opacity: root.mode === "notes" ? 0 : (1.0 - root.rollProgress)
             textColor: root.lerpColor(Colours.palette.m3primary, Colours.palette.m3onSurfaceVariant, root.rollProgress)
@@ -626,11 +637,10 @@ Item {
             words: root.wordsNext
             karaoke: root.rolling && root.mode === "lyrics"
             rtl: root.arabic
-            lineStart: root.lineNext >= 0 ? LyricsSource.lineStartForIndex(root.lineNext) : NaN
-            lineEnd: root.lineNext >= 0 ? LyricsSource.lineEndForIndex(root.lineNext) : NaN
+            lineStart: root.lineNextStart
+            lineEnd: root.lineNextEnd
             dimColor: Colours.palette.m3onSurfaceVariant
             litColor: Colours.palette.m3primary
-            blurred: !root.translationRow && root.mode === "lyrics" && !(root.rolling && root.mode === "lyrics")
             targetCenterY: root.yNext - root.shiftY
             scaleFactor: root.translationRow
                 ? root.translationScale
@@ -653,7 +663,6 @@ Item {
             scaleFactor: root.scaleSide
             opacity: root.rollProgress * 0.55
             textColor: Colours.palette.m3onSurfaceVariant
-            blurred: true
             visible: opacity > 0 && text.length > 0
         }
 

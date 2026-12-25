@@ -159,9 +159,25 @@ TestCase {
         compare(lines.length, 2);
         compare(lines[0].text, "Hello");
         compare(lines[0].end, 3);
+        compare(lines[0].words.length, 1);
+        compare(lines[0].words[0].text, "Hello");
+        compare(lines[0].words[0].time, 1);
+        compare(lines[0].words[0].end, 2);
         const lrc = svc.parseQrc("[00:01.00][00:20.00]Twice");
         compare(lrc.length, 2);
         compare(lrc[1].time, 20);
         compare(lrc[1].text, "Twice");
+    }
+
+    function test_ttmlWordSpans() {
+        const ttml = '<tt><body><div>' + '<p begin="00:00:01.000" end="00:00:03.000"><span begin="00:00:01.000" end="00:00:01.500">Hello</span> <span begin="00:00:01.500" end="00:00:03.000">world</span></p>' + '</div></body></tt>';
+        const lines = svc.parseTtml(ttml);
+        compare(lines.length, 1);
+        compare(lines[0].text, "Hello world");
+        compare(lines[0].words.length, 2);
+        compare(lines[0].words[0].time, 1);
+        compare(lines[0].words[0].end, 1.5);
+        compare(lines[0].words[1].text, "world");
+        compare(lines[0].words[1].time, 1.5);
     }
 }

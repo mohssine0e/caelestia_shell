@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "utils", "scripts", "lyrics.js"), "utf8").replace(/^\.pragma library\s*$/m, "");
-const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState"];
+const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState", "KARAOKE", "wordLook", "lineScale", "sweepMask"];
 const L = new Function(src + "\nreturn {" + names.join(",") + "};")();
 
 let passed = 0;
@@ -64,9 +64,10 @@ test("parseLrc: empty timed lines kept as gaps", () => {
     assert.deepStrictEqual(r.lines.map(l => l.text), ["Sing", "", "Again"]);
 });
 
-test("parseLrc: word-level <mm:ss.xx> tags stripped", () => {
+test("parseLrc: word-level <mm:ss.xx> tags stripped and kept as words", () => {
     const r = L.parseLrc("[00:01.00]<00:01.00>Hello <00:01.50>world");
     assert.strictEqual(r.lines[0].text, "Hello world");
+    assert.deepStrictEqual(r.lines[0].words.map(w => [w.text, w.time, w.end]), [["Hello", 1, 1.5], ["world", 1.5, NaN]]);
 });
 
 test("parseLrc: Arabic text preserved", () => {
@@ -112,6 +113,50 @@ test("scaleLines: stretches slowed timings, compresses fast timings, and keeps t
         { time: 8, text: "first" }, { time: 20.444, text: "second" }
     ]);
     assert.deepStrictEqual(L.scaleLines(source, 0), source);
+});
+
+test("normalizeLines and scaleLines keep word timing", () => {
+    const parsed = [
+        { time: 1, text: "a b", words: [{ time: 1, end: 1.5, text: "a" }, { time: 1.5, text: "b" }] },
+        { time: 4, text: "c" }
+    ];
+    const out = L.normalizeLines(parsed, 10);
+    assert.deepStrictEqual(out[0].words.map(w => [w.text, w.time, w.end]), [["a", 1, 1.5], ["b", 1.5, 4]]);
+    const scaled = L.scaleLines(out, 2);
+    assert.deepStrictEqual(scaled[0].words.map(w => [w.text, w.time, w.end]), [["a", 2, 3], ["b", 3, 8]]);
+});
+
+// --- Karaoke math -------------------------------------------------------------------------
+
+test("wordLook: sweep, glow and line fade", () => {
+    const word = { time: 2, end: 3, text: "hi" };
+    const before = L.wordLook(word, 5, 2, 5, 1.9);
+    assert.strictEqual(before.lit, 0);
+    assert.strictEqual(before.glow, 0);
+    const start = L.wordLook(word, 5, 2, 5, 2);
+    near(start.lit, 1);
+    near(start.start, -0.1);
+    near(start.end, 0);
+    near(start.glow, L.KARAOKE.glowRem);
+    const done = L.wordLook(word, 5, 2, 5, 4.5);
+    near(done.start, L.KARAOKE.endA);
+    near(done.end, L.KARAOKE.endB);
+    near(done.glow, 0);
+    const faded = L.wordLook(word, 5, 2, 5, 6);
+    assert.strictEqual(faded.lit, 0);
+});
+
+test("lineScale: 0.95 at the line start, 1 after 166 ms", () => {
+    near(L.lineScale(10, 10), 0.95);
+    near(L.lineScale(10, 10 + L.KARAOKE.lineScaleSecs), 1);
+    near(L.lineScale(10, 11), 1);
+});
+
+test("sweepMask: lit left, soft edge, mirrored for right-to-left", () => {
+    assert.deepStrictEqual(L.sweepMask(0.4, 0.5, false), [0, 1, 0.4, 1, 0.5, 0, 1, 0]);
+    assert.deepStrictEqual(L.sweepMask(0.4, 0.5, true), [0, 0, 0.5, 0, 0.6, 1, 1, 1]);
+    assert.deepStrictEqual(L.sweepMask(-0.2, -0.1, false), [0, 0, 0.33, 0, 0.66, 0, 1, 0]);
+    assert.deepStrictEqual(L.sweepMask(1.4, 1.5, false), [0, 1, 0.33, 1, 0.66, 1, 1, 1]);
 });
 
 test("hasVocalLines", () => {
