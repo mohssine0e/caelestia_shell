@@ -1,10 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Caelestia
 import qs.components
 import qs.services
+import "../../utils/scripts/lyrics.js" as Logic
 
 // Desktop lyrics overlay: current and next line under the visualiser.
 //
@@ -77,6 +79,14 @@ Item {
     property string textCurr: ""
     property string textNext: ""
     property string textIn: ""
+    // Word timing of the lines shown on row 1 and row 2 (empty for line-synced lyrics).
+    property var wordsCurr: []
+    property var wordsNext: []
+    property int lineCurr: -1
+    property int lineNext: -1
+    // Song clock for karaoke: player position minus offset plus the Better Lyrics lead
+    // (150 ms for word-synced lyrics, 115 ms for line-synced ones).
+    property real playTime: 0
 
     property real rollProgress: 0.0
 
@@ -117,7 +127,7 @@ Item {
     readonly property real yNext: yCenter + rowStep
     readonly property real shiftY: root.rollProgress * root.rowStep
 
-    implicitWidth: Math.min(650, root.screen.width * 0.7)
+    implicitWidth: Math.min(900, root.screen.width * 0.8)
     implicitHeight: Math.ceil(mainHeight + sideHeight + rowSpacing)
 
     function lerpColor(c1: color, c2: color, p: real): color {
@@ -129,16 +139,30 @@ Item {
         );
     }
 
+    function karaokeLead(): real {
+        return root.wordsCurr.length > 0 || root.wordsNext.length > 0 ? Logic.KARAOKE.wordOffset : Logic.KARAOKE.lineOffset;
+    }
+
+    function updatePlayTime(): void {
+        const p = root.player;
+        root.playTime = p ? Number(p.position) - LyricsSource.offset + root.karaokeLead() : 0;
+    }
+
     function syncImmediate(): void {
         rollAnim.stop();
         root.rolling = false;
         root.rollProgress = 0.0;
         root.displayIndex = root.currentIndex;
+        root.lineCurr = root.currentIndex;
+        root.lineNext = root.currentIndex + 1;
+        root.updatePlayTime();
 
         if (root.mode === "loading") {
             root.textCurr = qsTr("Loading lyrics…");
             root.textNext = "";
             root.textIn = "";
+            root.wordsCurr = [];
+            root.wordsNext = [];
             return;
         }
 
@@ -146,15 +170,21 @@ Item {
             root.textCurr = "";
             root.textNext = "";
             root.textIn = "";
+            root.wordsCurr = [];
+            root.wordsNext = [];
             return;
         }
 
         const r = LyricsSource.rowsForIndex(root.currentIndex);
         root.textCurr = root.currentIndex < 0 ? "" : r.current;
-        if (root.translationOn && root.currentIndex >= 0)
+        root.wordsCurr = root.mode === "lyrics" ? LyricsSource.wordsForIndex(root.currentIndex) : [];
+        if (root.translationOn && root.currentIndex >= 0) {
             root.textNext = LyricsSource.translationForIndex(root.currentIndex);
-        else
+            root.wordsNext = [];
+        } else {
             root.textNext = r.next;
+            root.wordsNext = root.currentIndex + 1 >= 0 ? LyricsSource.wordsForIndex(root.currentIndex + 1) : [];
+        }
         root.textIn = "";
     }
 
@@ -168,6 +198,10 @@ Item {
         root.textCurr = oldIdx < 0 ? "" : rOld.current;
         root.textNext = rNew.current;
         root.textIn = root.translationOn ? LyricsSource.translationForIndex(newIdx) : rNew.next;
+        root.wordsCurr = LyricsSource.wordsForIndex(oldIdx);
+        root.wordsNext = LyricsSource.wordsForIndex(newIdx);
+        root.lineCurr = oldIdx;
+        root.lineNext = newIdx;
         root.displayIndex = newIdx;
         root.rolling = true;
 
@@ -208,7 +242,18 @@ Item {
 
     function refresh(): void {
         root.updateIndex();
+        root.updatePlayTime();
         root.scheduleTick();
+    }
+
+    // Smooth clock for the karaoke word sweep, the glow decay and the line scale-in.
+    Timer {
+        id: frameTimer
+
+        interval: 16
+        repeat: true
+        running: root.playback === "playing" && root.lyricsShown && root.mode === "lyrics" && root.status === "synced"
+        onTriggered: root.updatePlayTime()
     }
 
     Timer {
@@ -285,6 +330,7 @@ Item {
         ignoreUnknownSignals: true
 
         function onPositionChanged() {
+            root.updatePlayTime();
             if (!ticker.running)
                 root.refresh();
         }
@@ -316,6 +362,11 @@ Item {
             root.textCurr = root.textNext;
             root.textNext = root.textIn;
             root.textIn = "";
+            root.wordsCurr = root.wordsNext;
+            root.lineCurr = root.lineNext;
+            const idx = root.currentIndex;
+            root.lineNext = idx + 1;
+            root.wordsNext = root.translationOn ? [] : LyricsSource.wordsForIndex(idx + 1);
             root.rollProgress = 0.0;
             root.rolling = false;
         }
@@ -337,21 +388,188 @@ Item {
         text: root.textCurr
     }
 
+    // Word-by-word karaoke line (ported from Better Lyrics / Aeri): each word has a dim copy
+    // under a lit copy. A linear gradient mask with a soft edge sweeps across the word, and
+    // the lit copy carries a glow that decays over time. Arabic reads right to left, so its
+    // sweep runs from the right.
+    component KaraokeLine: Item {
+        id: kLine
+
+        property var words: []
+        property bool active: true
+        readonly property var activeWords: active ? words : []
+        property real lineStart: NaN
+        property real lineEnd: NaN
+        property real nowTime: 0
+        property bool rtl: false
+        property color dimColor: Colours.palette.m3onSurfaceVariant
+        property color litColor: Colours.palette.m3primary
+
+        visible: active
+
+        Text {
+            id: lineMeasure
+
+            visible: false
+            text: kLine.activeWords.map(w => w.text).join(" ")
+            font.family: root.fontFamily
+            font.pixelSize: root.mainPixelSize
+            font.weight: Font.Medium
+        }
+
+        Text {
+            id: spaceMeasure
+
+            visible: false
+            text: " "
+            font.family: root.fontFamily
+            font.pixelSize: root.mainPixelSize
+            font.weight: Font.Medium
+        }
+
+        Flow {
+            id: flow
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.round((kLine.height - flow.height) / 2)
+            // Extra room for rounded word widths so one line never wraps on a rounding error.
+            width: Math.min(kLine.width, Math.max(1, lineMeasure.implicitWidth + Math.ceil(spaceMeasure.implicitWidth) + 16))
+            spacing: Math.max(1, Math.ceil(spaceMeasure.implicitWidth))
+            layoutDirection: kLine.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            Repeater {
+                model: kLine.activeWords
+
+                delegate: Item {
+                    id: wordItem
+
+                    required property var modelData
+                    required property int index
+                    readonly property var look: Logic.wordLook(modelData, index + 1 < kLine.activeWords.length ? kLine.activeWords[index + 1].time : NaN, kLine.lineStart, kLine.lineEnd, kLine.nowTime)
+                    readonly property var mask: Logic.sweepMask(look.start, look.end, kLine.rtl)
+
+                    width: dimText.implicitWidth
+                    height: dimText.implicitHeight
+
+                    Text {
+                        id: dimText
+
+                        anchors.fill: parent
+                        text: wordItem.look.text
+                        color: kLine.dimColor
+                        font.family: root.fontFamily
+                        font.pixelSize: root.mainPixelSize
+                        font.weight: Font.Medium
+                        renderType: Text.NativeRendering
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    Text {
+                        id: litText
+
+                        anchors.fill: parent
+                        text: wordItem.look.text
+                        color: kLine.litColor
+                        font.family: root.fontFamily
+                        font.pixelSize: root.mainPixelSize
+                        font.weight: Font.Medium
+                        renderType: Text.NativeRendering
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        opacity: wordItem.look.lit
+                        visible: opacity > 0.001
+                        layer.enabled: visible
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: wordMask
+                            maskThresholdMin: 0.0
+                            maskThresholdMax: 1.0
+                            maskSpreadAtMin: 0.0
+                            maskSpreadAtMax: 0.0
+                            shadowEnabled: wordItem.look.glow > 0.01
+                            shadowColor: kLine.litColor
+                            shadowOpacity: Math.min(1, wordItem.look.glow * 1.1)
+                            shadowBlur: Math.min(1, wordItem.look.glow * 0.85)
+                            shadowHorizontalOffset: 0
+                            shadowVerticalOffset: 0
+                            blurMax: 24
+                        }
+                    }
+
+                    Rectangle {
+                        id: wordMask
+
+                        visible: false
+                        layer.enabled: true
+                        width: dimText.implicitWidth
+                        height: dimText.implicitHeight
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop {
+                                position: wordItem.mask[0]
+                                color: Qt.rgba(1, 1, 1, wordItem.mask[1])
+                            }
+                            GradientStop {
+                                position: wordItem.mask[2]
+                                color: Qt.rgba(1, 1, 1, wordItem.mask[3])
+                            }
+                            GradientStop {
+                                position: wordItem.mask[4]
+                                color: Qt.rgba(1, 1, 1, wordItem.mask[5])
+                            }
+                            GradientStop {
+                                position: wordItem.mask[6]
+                                color: Qt.rgba(1, 1, 1, wordItem.mask[7])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     component LyricRow: Item {
         id: rowItem
 
         property alias text: label.text
+        property var words: []
+        property bool karaoke: false
+        property bool rtl: false
+        property real lineStart: NaN
+        property real lineEnd: NaN
+        property bool blurred: false
+        property color dimColor: Colours.palette.m3onSurfaceVariant
+        property color litColor: Colours.palette.m3primary
         property real targetCenterY: 0
         property real scaleFactor: 1.0
         property color textColor: Colours.palette.m3onSurfaceVariant
+        readonly property bool wordMode: rowItem.karaoke && rowItem.words.length > 0
 
         width: parent.width
         height: root.mainHeight
         y: Math.round(targetCenterY - height / 2)
 
+        KaraokeLine {
+            anchors.fill: parent
+            active: rowItem.wordMode
+            words: rowItem.words
+            lineStart: rowItem.lineStart
+            lineEnd: rowItem.lineEnd
+            nowTime: root.playTime
+            rtl: rowItem.rtl
+            dimColor: rowItem.dimColor
+            litColor: rowItem.litColor
+            scale: rowItem.scaleFactor
+            transformOrigin: Item.Center
+        }
+
         StyledText {
             id: label
 
+            visible: !rowItem.wordMode
             anchors.centerIn: parent
             width: parent.width
             scale: rowItem.scaleFactor
@@ -365,6 +583,13 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            layer.enabled: rowItem.blurred && visible
+            layer.effect: MultiEffect {
+                blurEnabled: true
+                blur: 0.22
+                blurMax: 8
+                autoPaddingEnabled: false
+            }
         }
     }
 
@@ -373,20 +598,39 @@ Item {
 
         anchors.fill: parent
 
-        // Item 1: Outgoing current line (glides up, scales down, fades out)
+        // Item 1: Active line at rest; during a roll it is the outgoing line (glides up, fades out)
         LyricRow {
             text: root.textCurr
+            words: root.wordsCurr
+            karaoke: !root.rolling && root.mode === "lyrics"
+            rtl: root.arabic
+            lineStart: root.lineCurr >= 0 ? LyricsSource.lineStartForIndex(root.lineCurr) : NaN
+            lineEnd: root.lineCurr >= 0 ? LyricsSource.lineEndForIndex(root.lineCurr) : NaN
+            dimColor: Colours.palette.m3onSurfaceVariant
+            litColor: Colours.palette.m3primary
             targetCenterY: root.yCenter - root.shiftY
-            scaleFactor: 1.0 - root.rollProgress * (1.0 - root.scaleSide)
+            scaleFactor: root.rolling
+                ? 1.0 - root.rollProgress * (1.0 - root.scaleSide)
+                : (root.mode === "lyrics" && root.lineCurr >= 0
+                    ? Logic.lineScale(LyricsSource.lineStartForIndex(root.lineCurr), root.playTime)
+                    : 1.0)
             opacity: root.mode === "notes" ? 0 : (1.0 - root.rollProgress)
             textColor: root.lerpColor(Colours.palette.m3primary, Colours.palette.m3onSurfaceVariant, root.rollProgress)
-            visible: opacity > 0 && text.length > 0
+            visible: opacity > 0 && (text.length > 0 || words.length > 0)
         }
 
-        // Item 2: Incoming next -> current (glides up to primary position, scales up, turns primary)
-        // With translation on, this row shows the translation of the current line once settled.
+        // Item 2: Incoming next -> current during a roll (karaoke line), else the next line or
+        // the translation of the current line.
         LyricRow {
             text: root.textNext
+            words: root.wordsNext
+            karaoke: root.rolling && root.mode === "lyrics"
+            rtl: root.arabic
+            lineStart: root.lineNext >= 0 ? LyricsSource.lineStartForIndex(root.lineNext) : NaN
+            lineEnd: root.lineNext >= 0 ? LyricsSource.lineEndForIndex(root.lineNext) : NaN
+            dimColor: Colours.palette.m3onSurfaceVariant
+            litColor: Colours.palette.m3primary
+            blurred: !root.translationRow && root.mode === "lyrics" && !(root.rolling && root.mode === "lyrics")
             targetCenterY: root.yNext - root.shiftY
             scaleFactor: root.translationRow
                 ? root.translationScale
@@ -399,7 +643,7 @@ Item {
                 : (root.mode === "loading"
                     ? Colours.palette.m3onSurfaceVariant
                     : root.lerpColor(Colours.palette.m3onSurfaceVariant, Colours.palette.m3primary, root.rollProgress))
-            visible: opacity > 0 && text.length > 0
+            visible: opacity > 0 && (text.length > 0 || words.length > 0)
         }
 
         // Item 3: Incoming next line (rolls in smoothly from below)
@@ -409,6 +653,7 @@ Item {
             scaleFactor: root.scaleSide
             opacity: root.rollProgress * 0.55
             textColor: Colours.palette.m3onSurfaceVariant
+            blurred: true
             visible: opacity > 0 && text.length > 0
         }
 

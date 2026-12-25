@@ -675,6 +675,70 @@ Singleton {
         return root.decodeEntities(out).replace(/\u00A0/g, " ").replace(/\s+/g, " ").trim();
     }
 
+    // Word timing of one <p> block: timed <span begin/end> pieces keep their times, other text
+    // uses the line time. Background-vocal spans (ttm:role="x-bg") are skipped. Untimed text
+    // tokens between spans stay word separators.
+    function paragraphWords(body, lineStart, lineEnd) {
+        const tokenRe = /<[^>]*>|[^<]+/g;
+        const stack = [];
+        const spans = [];
+        let m;
+        function attrTime(tok, name) {
+            const re = new RegExp("\\b" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", "i");
+            const hit = re.exec(tok);
+            return hit ? root.parseTime(hit[1]) : NaN;
+        }
+        function add(text) {
+            let time = NaN;
+            let end = NaN;
+            for (let i = stack.length - 1; i >= 0; i--) {
+                if (isFinite(stack[i].time)) {
+                    time = stack[i].time;
+                    end = stack[i].end;
+                    break;
+                }
+            }
+            if (!isFinite(time)) {
+                time = lineStart;
+                end = lineEnd;
+            }
+            spans.push({ text: text, time: time, end: end });
+        }
+        while ((m = tokenRe.exec(body)) !== null) {
+            const tok = m[0];
+            if (tok.charAt(0) === "<") {
+                const isClose = /^<\s*\//.test(tok);
+                const selfClosing = /\/\s*>$/.test(tok);
+                const nameMatch = /^<\s*\/?\s*([A-Za-z0-9:_-]+)/.exec(tok);
+                const name = nameMatch ? nameMatch[1].toLowerCase() : "";
+                if (name === "br") {
+                    if (!stack.some(e => e.skip))
+                        add(" ");
+                    continue;
+                }
+                if (name !== "span")
+                    continue;
+                if (isClose) {
+                    if (stack.length > 0)
+                        stack.pop();
+                } else if (!selfClosing) {
+                    const skip = /(?:ttm:)?role\s*=\s*["']x-bg["']/i.test(tok) || stack.some(e => e.skip);
+                    const time = attrTime(tok, "begin");
+                    let end = attrTime(tok, "end");
+                    if (!isFinite(end)) {
+                        const dur = attrTime(tok, "dur");
+                        if (isFinite(dur) && isFinite(time))
+                            end = time + dur;
+                    }
+                    stack.push({ skip: skip, time: time, end: end });
+                }
+            } else if (!stack.some(e => e.skip)) {
+                add(root.decodeEntities(tok).replace(/\u00A0/g, " "));
+            }
+        }
+        return Logic.wordsFromSpans(spans, lineStart, lineEnd);
+    }
+
     function parseTime(value) {
         return Logic.parseTime(value);
     }
@@ -697,16 +761,54 @@ Singleton {
             let end = endMatch ? root.parseTime(endMatch[1]) : NaN;
             if (!isFinite(end) && durMatch)
                 end = time + root.parseTime(durMatch[1]);
-            const text = root.paragraphText(body);
+            const words = root.paragraphWords(body, time, end);
+            const joined = words.map(w => w.text).join(" ");
+            const text = words.length > 0 ? joined : root.paragraphText(body);
             if (text.length === 0)
                 continue;
-            out.push({
+            const item = {
                 "time": time,
                 "end": end,
                 "text": text
-            });
+            };
+            if (words.length > 0)
+                item.words = words;
+            out.push(item);
         }
         return out;
+    }
+
+    // Word timing of one QRC row. Standard rows write "word(startMs,durMs)"; the older form
+    // writes "<startMs,durMs>word". Any other text becomes one untimed span.
+    function parseQrcWords(content, lineStart, lineEnd) {
+        const spans = [];
+        const roundRe = /([^()]*?)\((\d+),(\d+)\)/g;
+        let m;
+        while ((m = roundRe.exec(content)) !== null) {
+            const text = root.decodeEntities(m[1]).replace(/\u00A0/g, " ");
+            const start = parseInt(m[2], 10) / 1000;
+            const end = (parseInt(m[2], 10) + parseInt(m[3], 10)) / 1000;
+            if (text.length > 0)
+                spans.push({ text: text, time: start, end: end });
+        }
+        if (spans.length === 0) {
+            const angleRe = /<(\d+),(\d+)>/g;
+            let lastStart = NaN;
+            let lastEnd = NaN;
+            let lastIndex = 0;
+            while ((m = angleRe.exec(content)) !== null) {
+                const chunk = content.slice(lastIndex, m.index);
+                if (chunk.length > 0 && isFinite(lastStart))
+                    spans.push({ text: root.decodeEntities(chunk).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
+                lastStart = parseInt(m[1], 10) / 1000;
+                lastEnd = (parseInt(m[1], 10) + parseInt(m[2], 10)) / 1000;
+                lastIndex = angleRe.lastIndex;
+            }
+            const tail = content.slice(lastIndex);
+            if (tail.length > 0 && isFinite(lastStart))
+                spans.push({ text: root.decodeEntities(tail).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
+        }
+        return Logic.wordsFromSpans(spans, lineStart, lineEnd);
     }
 
     // QRC payload from /qq/getLyrics: either the QrcInfos XML wrapper or bare QRC content.
@@ -739,14 +841,25 @@ Singleton {
             if (qrc) {
                 const time = parseInt(qrc[1], 10) / 1000;
                 const dur = parseInt(qrc[2], 10) / 1000;
-                let text = qrc[3].replace(/\(\d+,\d+\)/g, "").replace(/<\d+,\d+>/g, "");
-                text = root.decodeEntities(text).replace(/\s+/g, " ").trim();
-                if (text.length > 0)
-                    out.push({
+                const lineEnd = dur > 0 ? time + dur : NaN;
+                const words = root.parseQrcWords(qrc[3], time, lineEnd);
+                let text;
+                if (words.length > 0) {
+                    text = words.map(w => w.text).join(" ");
+                } else {
+                    text = qrc[3].replace(/\(\d+,\d+\)/g, "").replace(/<\d+,\d+>/g, "");
+                    text = root.decodeEntities(text).replace(/\s+/g, " ").trim();
+                }
+                if (text.length > 0) {
+                    const item = {
                         "time": time,
-                        "end": dur > 0 ? time + dur : NaN,
+                        "end": lineEnd,
                         "text": text
-                    });
+                    };
+                    if (words.length > 0)
+                        item.words = words;
+                    out.push(item);
+                }
                 continue;
             }
             if (/^\s*\[(\d+:\d+|offset:)/i.test(raw))

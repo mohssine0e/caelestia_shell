@@ -157,6 +157,33 @@ Singleton {
         return Logic.rowsForIndex(root.lines, index);
     }
 
+    // Word timing for a line, or [] when the source is line-synced only.
+    function wordsForIndex(index: int): var {
+        const line = root.lines[index];
+        return line && line.words && line.words.length > 0 ? line.words : [];
+    }
+
+    function lineStartForIndex(index: int): real {
+        const line = root.lines[index];
+        return line ? Number(line.time) : NaN;
+    }
+
+    // Time the line stops being sung: the next line's start, else its last word end.
+    function lineEndForIndex(index: int): real {
+        const line = root.lines[index];
+        if (!line)
+            return NaN;
+        const next = root.lines[index + 1];
+        if (next && Number(next.time) > Number(line.time))
+            return Number(next.time);
+        if (line.words && line.words.length > 0) {
+            const last = line.words[line.words.length - 1];
+            if (isFinite(last.end))
+                return Number(last.end);
+        }
+        return NaN;
+    }
+
     function overlayState(state: var): var {
         return Logic.overlayState(state);
     }
