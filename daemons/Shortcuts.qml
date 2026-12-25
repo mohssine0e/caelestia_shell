@@ -14,22 +14,16 @@ Scope {
     property bool launcherInterrupted
     readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor)
 
-    function toggleNotesWindow(mode: string): void {
+    function toggleNotesWindow(): void {
         const st = ShellState.forActive() ?? ShellState.states[0];
         if (!st) return;
-        if (st.quickNote && st.notesMode === mode) {
-            st.quickNote = false;
-        } else {
-            st.notesMode = mode;
-            st.quickNote = true;
-        }
+        st.notes = !st.notes;
     }
 
-    function openNotesWindow(mode: string): void {
+    function openNotesWindow(): void {
         const st = ShellState.forActive() ?? ShellState.states[0];
         if (!st) return;
-        st.notesMode = mode;
-        st.quickNote = true;
+        st.notes = true;
     }
 
     // qmllint disable unresolved-type
@@ -220,17 +214,9 @@ Scope {
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
-        name: "quickNote"
-        description: "Capture a quick note"
-        onPressed: root.toggleNotesWindow("capture")
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
         name: "notesView"
-        description: "Review quick notes"
-        onPressed: root.toggleNotesWindow("review")
+        description: "Toggle notes"
+        onPressed: root.toggleNotesWindow()
     }
 
     InternalIpc.Handler {
@@ -256,12 +242,8 @@ Scope {
             Assistant.toggle();
         }
 
-        function toggleQuickNote(): void {
-            root.toggleNotesWindow("capture");
-        }
-
         function toggleNotes(): void {
-            root.toggleNotesWindow("review");
+            root.toggleNotesWindow();
         }
 
         function startGauntlet(cardId: string): void {
@@ -279,15 +261,15 @@ Scope {
 
     InternalIpc.Handler {
         function toggle(): void {
-            root.toggleNotesWindow("capture");
+            root.toggleNotesWindow();
         }
 
         function open(): void {
-            root.openNotesWindow("capture");
+            root.openNotesWindow();
         }
 
         function review(): void {
-            root.openNotesWindow("review");
+            root.openNotesWindow();
         }
 
         target: "notes"

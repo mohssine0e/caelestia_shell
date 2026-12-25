@@ -75,6 +75,34 @@ class MarkdownLessonsTest(unittest.TestCase):
         self.assertEqual(2, len(lessons.lessons()))
         self.assertNotIn('03-examples.md', (course / 'course.json').read_text())
 
+    def test_create_manual_lesson_and_course(self):
+        created = lessons.create_lesson({
+            'content': '## First note\n\nSome **text**.\n\n```text\necho hi\n```',
+        })
+        self.assertEqual('General', created['topic'])
+        self.assertEqual('First note', created['title'])
+        self.assertEqual('created', created['action'])
+        entry = next(e for e in lessons.lessons() if e['id'] == created['lesson_id'])
+        text = Path(entry['path']).read_text(encoding='utf-8')
+        self.assertIn('id: general-first-note', text)
+        self.assertIn('# First note', text)
+        self.assertIn('echo hi', text)
+        manifest = json.loads((lessons.ROOT / 'general' / 'course.json').read_text(encoding='utf-8'))
+        self.assertEqual(['01-first-note.md'], manifest['lessons'])
+
+        second = lessons.create_lesson({'content': 'Docker run: docker ps shows containers.'})
+        self.assertEqual('Docker', second['topic'])
+        self.assertTrue(second['title'].startswith('Docker run'))
+
+        duplicate = lessons.create_lesson({'content': '## First note\n\nAnother text.'})
+        self.assertNotEqual(created['lesson_id'], duplicate['lesson_id'])
+        self.assertEqual('general-first-note-2', duplicate['lesson_id'])
+        manifest = json.loads((lessons.ROOT / 'general' / 'course.json').read_text(encoding='utf-8'))
+        self.assertEqual(['01-first-note.md', '02-first-note-2.md'], manifest['lessons'])
+
+        with self.assertRaises(ValueError):
+            lessons.create_lesson({'content': '   '})
+
     def test_stale_save_and_duplicate_topic(self):
         self.provider({'title': 'Sample', 'lessons': [
             {'subconcept': 'A', 'title': 'A', 'content': '## Quick recall\n\n- A\n\n```diagram\ntitle: Flow\nA -> B\n```'},

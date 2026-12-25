@@ -203,7 +203,7 @@ def sync_captures() -> None:
     os.chmod(folder, 0o700)
     body = ['---', 'id: captured-inbox', 'topic: Captures', 'subconcept: Inbox',
             'order: 10', '---', '# Captured notes', '',
-            'These are the original Super+/ captures. Edit the source from the capture workflow.', '']
+            'These are the original saved captures. Edit the source from the capture workflow.', '']
     for row in rows:
         title = re.sub(r'\s+', ' ', str(row['title'] or '')).strip()[:100] or 'Untitled capture'
         body += [f'## {title}', '', f'<!-- capture:{row["id"]} -->', '']
@@ -420,6 +420,105 @@ def list_response() -> dict[str, Any]:
     sync_captures()
     entries = lessons()
     return {'success': True, 'lessons': entries}
+
+
+def manual_note_title(content: str) -> str:
+    for line in content.splitlines():
+        text = line.strip()
+        if not text or text.startswith('```') or text in {'---', '***', '___'}:
+            continue
+        text = re.sub(r'^#{1,6}\s+', '', text)
+        text = re.sub(r'^(?:[-*+]|\d+[.)])\s+', '', text)
+        text = re.sub(r'[`*_~>#]', '', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+        if text:
+            if len(text) > 60:
+                text = text[:60].rsplit(' ', 1)[0] or text[:60]
+                text = text.rstrip('.,:;!?-— ')
+            return text or 'Untitled note'
+    return 'Untitled note'
+
+
+def create_lesson(payload: dict[str, Any]) -> dict[str, Any]:
+    content = str(payload.get('content', '')).strip()
+    if not content:
+        raise ValueError('Write or paste the note content first.')
+    if len(content) > 200_000:
+        raise ValueError('Note is too large.')
+    topic_raw = notes_backend._infer_local_topic(content) or 'General'
+    title_raw = manual_note_title(content)
+
+    writable_topics = sorted({e['topic'] for e in lessons() if not e.get('read_only')})
+    resolved = resolve_existing_topic(topic_raw, writable_topics)
+    topic = resolved or topic_raw
+    existing_entries = find_topic(topic) if resolved else []
+    manifest: dict[str, Any] | None = None
+    if existing_entries:
+        folder = Path(existing_entries[0]['path']).parent
+        manifest_path = folder / 'course.json'
+        if manifest_path.exists():
+            loaded = json.loads(manifest_path.read_text(encoding='utf-8'))
+            if not isinstance(loaded, dict) or not isinstance(loaded.get('lessons'), list):
+                raise ValueError('Invalid course manifest.')
+            manifest = loaded
+            course_slug = str(manifest.get('id') or folder.name)
+        else:
+            course_slug = folder.name
+            manifest = {'id': course_slug, 'title': topic,
+                        'lessons': sorted(p.name for p in folder.glob('*.md'))}
+    else:
+        course_slug = slug(topic)
+        if not course_slug:
+            raise ValueError('Enter a topic with letters or numbers.')
+        folder = ROOT / course_slug
+        if folder.exists():
+            raise ValueError('A course folder with this name already exists.')
+
+    lesson_title = strip_topic_prefix(topic, title_raw) or title_raw
+    name_slug = slug(lesson_title)
+    if not name_slug:
+        raise ValueError('Enter a note title with letters or numbers.')
+    existing_ids = {item['id'] for item in lessons()}
+    base_slug = name_slug
+    counter = 2
+    while f'{course_slug}-{name_slug}' in existing_ids:
+        name_slug = f'{base_slug}-{counter}'
+        counter += 1
+    lesson_id = f'{course_slug}-{name_slug}'
+    numbers = []
+    if folder.exists():
+        for item in folder.glob('*.md'):
+            match = re.match(r'^(\d+)-', item.name)
+            if match:
+                numbers.append(int(match.group(1)))
+    index = max(numbers, default=0) + 1
+    filename = f'{index:02d}-{name_slug}.md'
+    body = normalize_lesson_body(lesson_title, content, topic)
+    text = (f'---\nid: {lesson_id}\ntopic: {topic}\nsubconcept: {lesson_title}'
+            f'\norder: {index * 10}\n---\n{body}\n')
+    if metadata(text) is None or metadata(text)['id'] != lesson_id or len(text) > 200_000:
+        raise ValueError('The note could not be saved.')
+
+    if folder.exists():
+        atomic_write(folder / filename, text)
+        assert manifest is not None
+        manifest['lessons'] = list(manifest.get('lessons', [])) + [filename]
+        atomic_write(folder / 'course.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+    else:
+        ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700)
+        manifest = {'id': course_slug, 'title': topic,
+                    'created_at': datetime.now(timezone.utc).isoformat(),
+                    'lessons': [filename]}
+        try:
+            atomic_write(folder / filename, text)
+            atomic_write(folder / 'course.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+    entry = lesson(lesson_id)[0]
+    return {'success': True, 'action': 'created', 'topic': topic, 'title': lesson_title,
+            'lesson_id': lesson_id, 'lesson': entry, 'lessons': lessons()}
 
 
 def save(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1260,6 +1359,7 @@ def main() -> int:
             'read': lambda: response(str(payload.get('id', ''))),
             'search': lambda: search_lessons(payload),
             'save': lambda: save(payload),
+            'create-lesson': lambda: create_lesson(payload),
             'delete-lesson': lambda: delete_lessons(payload),
             'delete-topic': lambda: delete_lessons(payload, True),
             'generate': lambda: generate_course(payload),

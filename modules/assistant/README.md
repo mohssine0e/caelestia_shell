@@ -71,7 +71,7 @@ learning on the next load.
 ## IPC
 
 The `assistant` target exposes `trigger()`, `toggle()`, `setView(view)`,
-`toggleQuickNote()`, `toggleNotes()` and `startGauntlet(cardId)`.
+`toggleNotes()` and `startGauntlet(cardId)`.
 
 ## Configuration
 

@@ -56,7 +56,7 @@ ShellRoot {
     Drawers {}
     TimerFloating {}
     AssistantFloating {}
-    QuickNote {}
+    NotesWindow {}
     ProjectMenu {}
 
     Loader {

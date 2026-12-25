@@ -27,6 +27,8 @@ Item {
     property string pendingDeleteLessonId: ""
     property string pendingDeleteTopic: ""
     property string errorMessage: ""
+    property bool manualOpen: false
+    property string manualError: ""
     property var request: ({})
     property bool reloadQueued: false
     // Smart request state: one input for questions, additions, and new topics.
@@ -115,6 +117,33 @@ Item {
             root.inputError = "";
             root.smartMessage = "";
         }
+    }
+
+    function openManualNote(): void {
+        root.manualOpen = true;
+        root.manualError = "";
+        manualBody.text = "";
+        Qt.callLater(() => manualBody.forceActiveFocus());
+    }
+
+    function closeManualNote(): void {
+        if (indexProcess.running)
+            return;
+        root.manualOpen = false;
+        root.manualError = "";
+    }
+
+    function submitManualNote(): void {
+        if (indexProcess.running)
+            return;
+        const content = manualBody.text.trim();
+        if (!content) {
+            root.manualError = qsTr("Write or paste the note content first.");
+            manualBody.forceActiveFocus();
+            return;
+        }
+        root.manualError = "";
+        root.run("create-lesson", { content: content });
     }
 
     function clearGenerateInput(): void {
@@ -309,6 +338,8 @@ Item {
                 if (root.request.action === "smart-request") {
                     root.inputError = result.error || qsTr("The lesson action failed.");
                     root.generateOpen = true;
+                } else if (root.request.action === "create-lesson") {
+                    root.manualError = result.error || qsTr("The note could not be saved.");
                 } else {
                     root.errorMessage = result.error || qsTr("The lesson action failed.");
                 }
@@ -321,6 +352,14 @@ Item {
                 }
                 if (root.request.action === "smart-request") {
                     root.handleSmartResult(result);
+                } else if (root.request.action === "create-lesson") {
+                    root.manualOpen = false;
+                    root.manualError = "";
+                    manualBody.text = "";
+                    if (result.topic)
+                        root.selectTopic(result.topic, true);
+                    if (result.lesson_id)
+                        root.openLesson(result.lesson_id);
                 } else if (!root.selectedTopic || !root.topics.includes(root.selectedTopic)) {
                     root.selectTopic(root.visibleTopics[0] || root.topics[0] || "");
                 } else if (root.selectedLessonId && !root.selectedLesson) {
@@ -331,6 +370,8 @@ Item {
             if (root.request.action === "smart-request") {
                 root.submitState = "idle";
                 root.inputError = qsTr("The lesson index returned an invalid response.");
+            } else if (root.request.action === "create-lesson") {
+                root.manualError = qsTr("The lesson index returned an invalid response.");
             } else {
                 root.errorMessage = qsTr("The lesson index returned an invalid response.");
             }
@@ -573,6 +614,13 @@ Item {
                         root.generateOpen = true;
                         Qt.callLater(() => generateText.forceActiveFocus());
                     }
+                }
+                IconButton {
+                    visible: !root.generateOpen && !root.manualOpen
+                    icon: "note_add"
+                    type: ButtonBase.Text
+                    font: Tokens.font.icon.small
+                    onClicked: root.openManualNote()
                 }
                 Rectangle {
                     id: generateInput
@@ -1114,7 +1162,7 @@ Item {
         StyledText {
             anchors.centerIn: parent
             visible: !root.selectedTopic && !root.errorMessage && !root.searching
-            text: Tr.tr("Capture a note with Super+/ or generate a course.")
+            text: Tr.tr("Add a note or generate a course.")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
         }
@@ -1129,11 +1177,99 @@ Item {
             font: Tokens.font.body.small
             wrapMode: Text.WordWrap
         }
+
+        Rectangle {
+            id: manualEditor
+            anchors.fill: parent
+            z: 10
+            visible: root.manualOpen
+            radius: Tokens.rounding.medium
+            color: Colours.palette.m3surface
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "note_add"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.small
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        text: qsTr("New note")
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.title.small
+                    }
+                    TextButton {
+                        text: qsTr("Cancel")
+                        type: ButtonBase.Text
+                        font: Tokens.font.label.small
+                        horizontalPadding: 8
+                        verticalPadding: 4
+                        enabled: !indexProcess.running
+                        onClicked: root.closeManualNote()
+                    }
+                    TextButton {
+                        text: indexProcess.running ? qsTr("Saving…") : qsTr("Save note")
+                        type: ButtonBase.Tonal
+                        font: Tokens.font.label.small
+                        horizontalPadding: 8
+                        verticalPadding: 4
+                        enabled: !indexProcess.running
+                        onClicked: root.submitManualNote()
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 7
+                    color: Colours.palette.m3surfaceContainerLow
+                    border.width: 1
+                    border.color: manualBody.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+                    TextArea {
+                        id: manualBody
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        padding: 9
+                        wrapMode: TextEdit.Wrap
+                        selectByMouse: true
+                        color: Colours.palette.m3onSurface
+                        placeholderText: qsTr("Paste or write your note in Markdown…")
+                        font: Tokens.font.body.small
+                        background: null
+                        enabled: !indexProcess.running
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: !!root.manualError
+                    text: root.manualError
+                    color: Colours.palette.m3error
+                    font: Tokens.font.label.small
+                    wrapMode: Text.Wrap
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    text: qsTr("Topic and title are set from the text. Ask AI or Fill gaps later for extra info.")
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.small
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
     }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (generateText.activeFocus) {
+            if (root.manualOpen) {
+                root.closeManualNote();
+            } else if (generateText.activeFocus) {
                 generateText.text = "";
                 root.generateOpen = false;
                 root.candidates = [];
@@ -1147,7 +1283,7 @@ Item {
                 root.closeRequested();
             }
             event.accepted = true;
-        } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !generateText.activeFocus) {
+        } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !generateText.activeFocus && !root.manualOpen) {
             searchText.forceActiveFocus();
             event.accepted = true;
         }

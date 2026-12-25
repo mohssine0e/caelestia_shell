@@ -62,14 +62,13 @@ when there was no selection, a Capture clipboard button.
 - A Personal context toggle in the footer excludes the profile, learner model, workspace and
   memory injection from prompts. It is a per-session switch; the stored memory is untouched.
 
-The `assistant` IPC target exposes `trigger`, `toggle`, `setView`, `toggleQuickNote`,
-`toggleNotes` and `startGauntlet`. The HUD has its own reference in
+The `assistant` IPC target exposes `trigger`, `toggle`, `setView`, `toggleNotes` and
+`startGauntlet`. The HUD has its own reference in
 [`modules/assistant/README.md`](modules/assistant/README.md).
 
 ### Notes and lessons
 
-`Super+/` opens a quick capture window; `Super+Shift+/` opens the review window. They are
-separate features documented below.
+`Super+Shift+/` opens the Notes window, documented below.
 
 ### Display projection picker
 
@@ -190,20 +189,19 @@ phase. Timer state is not persisted across a shell restart.
 
 ## Notes
 
-There are two kinds of notes: quick captures and Markdown lessons.
+There are two kinds of notes: captures (from the Assistant) and Markdown lessons.
 
-`Super+/` opens a small capture window. Text autosaves 600 ms after typing and gets an AI
-analysis pass 2.8 s after typing stops; `Esc` saves with analysis and closes. An unfinished
-draft is mirrored to `draft_recovery.json` and restored next time. Captures are stored in a
-local SQLite database at `~/.local/share/caelestia/notes/notes.sqlite3`; notes that look
-like they contain secrets are kept local and never sent to the AI.
+Selections saved from the Assistant HUD are stored in a local SQLite database at
+`~/.local/share/caelestia/notes/notes.sqlite3`; notes that look like they contain secrets
+are kept local and never sent to the AI.
 
-`Super+Shift+/` opens the review window: topic pills, lesson pills, a heading index and a
-search field over topic, title and subconcept. Markdown lessons live under
-`~/.local/share/caelestia/notes/lessons` (and `.../markdown`), and the window renders prose,
-bullets, fenced code with copy, `diagram` blocks and `toolcard` blocks. The newest captures
-are also written to a read-only `Captures/Inbox` lesson. The capture database itself is not
-shown anywhere else.
+`Super+Shift+/` opens the Notes window: topic pills, lesson pills, a heading index and a
+search field over topic, title and subconcept. The note button in the header saves pasted
+text as a new note; it sets the topic and title from the text, and Ask AI or Fill gaps can
+add more later. Markdown lessons live under `~/.local/share/caelestia/notes/lessons` (and
+`.../markdown`), and the window renders prose, bullets, fenced code with copy, `diagram`
+blocks and `toolcard` blocks. The newest captures are also written to a read-only
+`Captures/Inbox` lesson. The capture database itself is not shown anywhere else.
 
 Ask AI and Fill gaps draft edits as proposals: each add, replace or remove is shown as a
 Before/After card that you accept or dismiss, with Accept all and Undo of the last accepted
