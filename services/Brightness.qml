@@ -51,13 +51,13 @@ Singleton {
     function increaseBrightness(): void {
         const monitor = getMonitor("active");
         if (monitor)
-            monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
+            monitor.setBrightness(monitor.brightness + monitor.step);
     }
 
     function decreaseBrightness(): void {
         const monitor = getMonitor("active");
         if (monitor)
-            monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+            monitor.setBrightness(monitor.brightness - monitor.step);
     }
 
     onMonitorsChanged: {
@@ -172,6 +172,16 @@ Singleton {
         readonly property bool isAppleDisplay: root.appleDisplayPresent && modelData.model.startsWith("StudioDisplay")
         property real brightness
         property real queuedBrightness: NaN
+        // Finer steps at low levels: 1% under 10%, 5% under 40%, base step above.
+        readonly property real step: {
+            const base = GlobalConfig.services.brightnessIncrement;
+            const percent = Math.round(brightness * 100);
+            if (percent < 10)
+                return Math.max(0.01, base / 10);
+            if (percent < 40)
+                return Math.max(0.01, base / 2);
+            return base;
+        }
 
         readonly property Process initProc: Process {
             stdout: StdioCollector {

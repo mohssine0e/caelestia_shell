@@ -89,9 +89,9 @@ Item {
                     if (!monitor)
                         return;
                     if (event.angleDelta.y > 0)
-                        monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
+                        monitor.setBrightness(monitor.brightness + monitor.step);
                     else if (event.angleDelta.y < 0)
-                        monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+                        monitor.setBrightness(monitor.brightness - monitor.step);
                 }
 
                 implicitWidth: Tokens.sizes.osd.sliderWidth
