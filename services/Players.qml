@@ -12,7 +12,8 @@ Singleton {
     id: root
 
     readonly property list<MprisPlayer> list: Mpris.players.values
-    readonly property MprisPlayer active: props.manualActive ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer) ?? list[0] ?? null
+    readonly property list<MprisPlayer> selectable: list.filter(p => !isIgnored(p))
+    readonly property MprisPlayer active: chooseActive()
     property alias manualActive: props.manualActive
 
     // Dedup key for progressive metadata (e.g. mpv-mpris/yt-dlp player fills title then artist later).
@@ -23,6 +24,81 @@ Singleton {
             return "";
         const alias = GlobalConfig.services.playerAliases.values.find(a => a.from === player.identity);
         return alias?.to ?? player.identity;
+    }
+
+    function hasTrack(player: MprisPlayer): bool {
+        return !!player && String(player.trackTitle ?? "").trim().length > 0;
+    }
+
+    function isPlaying(player: MprisPlayer): bool {
+        return !!player && (player.isPlaying || player.playbackState === MprisPlaybackState.Playing);
+    }
+
+    // Chat apps expose voice messages and calls as media players. Do not treat them as music.
+    function isIgnored(player: MprisPlayer): bool {
+        if (!player)
+            return true;
+        const identity = String(player.identity ?? "");
+        if (/whatsapp/i.test(identity))
+            return true;
+        const meta = player.metadata ?? ({});
+        const url = String(meta["xesam:url"] ?? "");
+        if (/^https?:\/\/([\w-]+\.)*whatsapp\.com(:\d+)?(\/|$)/i.test(url))
+            return true;
+        const title = String(player.trackTitle ?? "").trim();
+        if (/^\(\d+\)\s*whatsapp/i.test(title) || /^whatsapp(\s+web)?$/i.test(title))
+            return true;
+        if (/whatsapp/i.test(String(player.trackArtist ?? "")))
+            return true;
+        return false;
+    }
+
+    function playerScore(player: MprisPlayer): int {
+        if (!player || isIgnored(player) || !hasTrack(player) || !isPlaying(player))
+            return -1;
+        let score = 1;
+        if (player === props.manualActive)
+            score += 1000;
+        if (getIdentity(player) === GlobalConfig.services.defaultPlayer)
+            score += 100;
+        if (String(player.trackArtist ?? "").trim().length > 0)
+            score += 20;
+        const length = Number(player.length ?? 0);
+        if (length > 0 && length < 2147483647)
+            score += 10;
+        if (player.canGoPrevious || player.canGoNext)
+            score += 5;
+        if (player.trackArtUrl)
+            score += 5;
+        return score;
+    }
+
+    function chooseActive(): MprisPlayer {
+        // Follow the player that is actually playing music, not the first player in the list.
+        let best = null;
+        let bestScore = 0;
+        for (const p of list) {
+            const s = playerScore(p);
+            if (s > bestScore) {
+                best = p;
+                bestScore = s;
+            }
+        }
+        if (best)
+            return best;
+
+        const manual = props.manualActive;
+        if (manual && list.includes(manual) && !isIgnored(manual))
+            return manual;
+        const def = list.find(p => !isIgnored(p) && getIdentity(p) === GlobalConfig.services.defaultPlayer);
+        if (def)
+            return def;
+        return list.find(p => !isIgnored(p) && hasTrack(p)) ?? list.find(p => !isIgnored(p)) ?? null;
+    }
+
+    onListChanged: {
+        if (props.manualActive && !list.includes(props.manualActive))
+            props.manualActive = null;
     }
 
     function getArtUrl(player: MprisPlayer): string {

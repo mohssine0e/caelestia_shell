@@ -65,7 +65,7 @@ Item {
 
                 SplitButton {
                     type: SplitButton.Tonal
-                    disabled: !Players.list.length
+                    disabled: !Players.selectable.length
                     active: menuItems.find(m => m.modelData === Players.active) ?? menuItems[0] ?? null
                     menu.onItemSelected: item => Players.manualActive = (item as PlayerItem).modelData
 
@@ -83,7 +83,7 @@ Item {
                     Variants {
                         id: playerList
 
-                        model: Players.list
+                        model: Players.selectable
 
                         PlayerItem {}
                     }

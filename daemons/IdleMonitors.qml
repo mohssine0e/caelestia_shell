@@ -12,7 +12,7 @@ import qs.services
 Scope {
     id: root
 
-    readonly property bool hasPlayer: Players.list.some(p => p.isPlaying)
+    readonly property bool hasPlayer: Players.list.some(p => !Players.isIgnored(p) && p.isPlaying)
     readonly property bool isCharging: !UPower.onBattery
     readonly property bool enabled: {
         if (RuntimeState.inhibitIdle)
