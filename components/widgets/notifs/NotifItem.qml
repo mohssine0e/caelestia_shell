@@ -36,12 +36,14 @@ StyledRect {
     readonly property bool markdownBody: !htmlBody && /[*_`#\[\]]/.test(cleanedBody)
     readonly property StyledText body: (expandedContent.item as ExpandedBody)?.body ?? null
     readonly property real padding: single ? 0 : Tokens.padding.medium
+    readonly property real compactAvatarSize: 22
+    readonly property real compactIconSpace: !expanded && showAvatar ? compactAvatarSize + Tokens.spacing.small : 0
     readonly property real headerSummaryOffset: -(headerHeight + summaryHeightMetrics.height) / 2
     readonly property real inset: expanded ? padding : 0
     readonly property real summaryOffset: single && !expanded ? headerSummaryOffset : inset
     readonly property real nonAnimHeight: {
         if (!expanded)
-            return summaryHeightMetrics.height;
+            return Math.max(summaryHeightMetrics.height, showAvatar ? compactAvatarSize : 0);
         const summaryHeight = root.redundantSummary ? 0 : summary.implicitHeight;
         const contentHeight = summaryHeight + expandedContent.implicitHeight + expandedContent.anchors.topMargin + padding * 2;
         return single ? contentHeight : Math.max(contentHeight, TokenConfig.sizes.notifs.image + Tokens.padding.extraSmall * 2);
@@ -96,12 +98,32 @@ StyledRect {
     }
 
     WrappedLoader {
+        id: compactAvatar
+
+        shouldBeActive: !root.expanded && root.showAvatar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.topMargin: Math.round((root.nonAnimHeight - root.compactAvatarSize) / 2)
+
+        sourceComponent: NotifAvatar {
+            owner: root.modelData
+            image: root.modelData.image
+            icon: root.modelData.appIcon
+            urgency: root.modelData.urgency
+            lowFillColour: root.avatarColour
+            summary: root.modelData.summary
+            progress: root.modelData.progress / 100
+            avatarSize: root.compactAvatarSize
+        }
+    }
+
+    WrappedLoader {
         id: compactSummary
 
         shouldBeActive: !root.expanded && !root.redundantSummary
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.leftMargin: root.inset
+        anchors.leftMargin: root.inset + root.compactIconSpace
         anchors.topMargin: root.summaryOffset
 
         sourceComponent: StyledText {
@@ -136,7 +158,7 @@ StyledRect {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: root.inset + (root.single || root.redundantSummary ? 0 : summaryMetrics.width + Tokens.spacing.small)
+        anchors.leftMargin: root.inset + root.compactIconSpace + (root.single || root.redundantSummary ? 0 : summaryMetrics.width + Tokens.spacing.small)
         anchors.topMargin: root.single && root.expanded ? summary.implicitHeight + expandedContent.anchors.topMargin : root.inset
 
         sourceComponent: StyledText {

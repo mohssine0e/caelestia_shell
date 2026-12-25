@@ -24,6 +24,7 @@ Item {
     required property string summary
     required property color lowFillColour
     property real progress: 0
+    property real avatarSize: TokenConfig.sizes.notifs.image
     property string shownImage
     property string shownIcon
 
@@ -46,8 +47,8 @@ Item {
         return Quickshell.hasThemeIcon(icon);
     }
 
-    implicitWidth: TokenConfig.sizes.notifs.image
-    implicitHeight: TokenConfig.sizes.notifs.image
+    implicitWidth: avatarSize
+    implicitHeight: avatarSize
 
     onImageChanged: {
         if (image && !owner.isSameImage(shownImage))
@@ -67,8 +68,8 @@ Item {
 
         FadeImage {
             source: Qt.resolvedUrl(root.shownImage)
-            width: TokenConfig.sizes.notifs.image
-            height: TokenConfig.sizes.notifs.image
+            width: root.avatarSize
+            height: root.avatarSize
             fadeInLargeAnim: Anim.DefaultEffects
         }
     }
@@ -77,7 +78,7 @@ Item {
         id: appIconComp
 
         FadeIcon {
-            size: Math.round(TokenConfig.sizes.notifs.image * 0.6)
+            size: Math.round(root.avatarSize * 0.6)
         }
     }
 
