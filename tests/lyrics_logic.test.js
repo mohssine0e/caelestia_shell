@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "utils", "scripts", "lyrics.js"), "utf8").replace(/^\.pragma library\s*$/m, "");
-const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState", "KARAOKE", "wordLook", "lineScale", "sweepMask"];
+const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState", "KARAOKE", "wordLook", "lineScale", "sweepMask", "letterWave", "letterFloat", "wordWobble", "wordBounce", "wordRise", "lettersOf"];
 const L = new Function(src + "\nreturn {" + names.join(",") + "};")();
 
 let passed = 0;
@@ -144,6 +144,35 @@ test("wordLook: sweep, glow and line fade", () => {
     near(done.glow, 0);
     const faded = L.wordLook(word, 5, 2, 5, 6);
     assert.strictEqual(faded.lit, 0);
+});
+
+test("letterWave: later letters start later", () => {
+    const first = L.letterWave(0, 4, 1);
+    const last = L.letterWave(3, 4, 1);
+    assert.ok(last[0] > first[0]);
+    assert.ok(last[1] > 0);
+});
+
+test("letterFloat: rests, crests up and settles", () => {
+    const wave = [0, 0.9];
+    assert.deepStrictEqual(L.letterFloat(-0.1, wave, false), { lift: 0, scale: 1 });
+    near(L.letterFloat(L.KARAOKE.waveSecs * L.KARAOKE.waveCrestRatio, wave, false).lift, L.KARAOKE.waveCrest);
+    near(L.letterFloat(1, wave, false).lift, L.KARAOKE.waveSettle);
+    near(L.letterFloat(1, wave, true).lift, L.KARAOKE.waveSettle);
+});
+
+test("wordWobble, wordBounce and wordRise", () => {
+    const rest = L.wordWobble(2);
+    assert.deepStrictEqual(rest, { tx: 0, sx: 1 });
+    assert.ok(L.wordWobble(0.2).tx > 0);
+    const b0 = L.wordBounce(-0.1, 1);
+    assert.deepStrictEqual(b0, { lift: 0, scale: 1, side: 0 });
+    const mid = L.wordBounce(0.16, 1);
+    assert.ok(mid.lift > 0);
+    assert.ok(mid.scale > 1);
+    near(L.wordRise(0, 1), 1);
+    near(L.wordRise(1, 1), 0);
+    assert.deepStrictEqual(L.lettersOf("abc"), ["a", "b", "c"]);
 });
 
 test("lineScale: 0.95 at the line start, 1 after 166 ms", () => {

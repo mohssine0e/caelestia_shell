@@ -453,7 +453,30 @@ var KARAOKE = {
     glowRem: 0.8,
     fadeOut: 0.5,
     lineScaleFrom: 0.95,
-    lineScaleSecs: 0.166
+    lineScaleSecs: 0.166,
+    // Letter wave, group wobble, word bounce and word rise, from Aeri's defaults.
+    letters: true,
+    waveCrest: 0.05,
+    waveSettle: 0.02,
+    waveSecs: 0.9,
+    waveCrestRatio: 0.4,
+    waveEmphasis: 1.11,
+    waveLongSecs: 1.5,
+    waveRestScale: 1.0,
+    wobble: true,
+    wobbleSecs: 1.0,
+    bounceEnabled: true,
+    bounceLift: 0.04,
+    bounceScale: 1.04,
+    bounceSecs: 0.32,
+    bounceSettle: 0,
+    bounceSpring: false,
+    bounceDurRatio: 0,
+    bounceSideEm: 0,
+    riseEnabled: true,
+    risePx: 3,
+    riseSecs: 0.4,
+    riseRatio: 0
 };
 
 // CSS cubic-bezier timing function (same solver as Aeri). Defaults to ease.
@@ -506,7 +529,7 @@ function bezierEase(x, x1, y1, x2, y2) {
 // { text, lit (0..1 lit opacity), start, end (gradient edge, in word widths), glow (0..0.8) }.
 // `nextTime` is the next word's time and `lineEnd` the time the line stops being sung.
 function wordLook(word, nextTime, lineStart, lineEnd, time) {
-    var out = { text: word ? word.text : "", lit: 0, start: KARAOKE.startA, end: KARAOKE.startB, glow: 0 };
+    var out = { text: word ? word.text : "", lit: 0, start: KARAOKE.startA, end: KARAOKE.startB, glow: 0, e: 0, dur: 0 };
     if (!word)
         return out;
     var dur = word.end - word.time;
@@ -515,6 +538,8 @@ function wordLook(word, nextTime, lineStart, lineEnd, time) {
         dur = Math.max(0.08, Math.min(2.5, fallbackEnd - word.time));
     }
     var e = Number(time) - word.time;
+    out.e = e;
+    out.dur = dur;
     if (!isFinite(e) || e < 0)
         return out;
     var sd = dur * KARAOKE.swipeRatio;
@@ -547,6 +572,108 @@ function lineScale(lineStart, time) {
     return KARAOKE.lineScaleFrom + (1 - KARAOKE.lineScaleFrom) * bezierEase(k);
 }
 
+function easeInOut(x) {
+    return bezierEase(x, 0.42, 0, 0.58, 1);
+}
+
+function easeOut(x) {
+    return bezierEase(x, 0, 0, 0.58, 1);
+}
+
+// Per-letter wave timing on Aeri's swipe ramp: [delay, duration] in seconds.
+function letterWave(index, count, dur) {
+    var float = KARAOKE.waveSecs;
+    var sd = dur * KARAOKE.swipeRatio;
+    if (sd <= 0 || count <= 0)
+        return [0, float];
+    var lead = dur * KARAOKE.swipeLead;
+    var rise = float * KARAOKE.waveCrestRatio;
+    var begin = Math.max(0, Math.min(sd, sd * ((index / count) - KARAOKE.startB) / (KARAOKE.endB - KARAOKE.startB)));
+    var finish = Math.max(0, Math.min(sd, sd * (((index + 1) / count) - KARAOKE.startA) / (KARAOKE.endA - KARAOKE.startA)));
+    var d = Math.max(0.001, finish - begin);
+    var touched = begin - lead;
+    var lit = touched + d;
+    if (lit - rise > touched)
+        return [touched, (lit - touched) / KARAOKE.waveCrestRatio];
+    return [lit - rise, float];
+}
+
+// Letter float: lift in em and scale at `e` seconds into its word.
+function letterFloat(e, wave, longWord) {
+    var p = (e - wave[0]) / wave[1];
+    if (p < 0)
+        return { lift: 0, scale: KARAOKE.waveRestScale };
+    if (p > 1)
+        p = 1;
+    var peak = longWord ? KARAOKE.waveEmphasis : 1;
+    if (p < KARAOKE.waveCrestRatio) {
+        var k = easeInOut(p / KARAOKE.waveCrestRatio);
+        return {
+            lift: KARAOKE.waveCrest * k,
+            scale: KARAOKE.waveRestScale + (peak - KARAOKE.waveRestScale) * k
+        };
+    }
+    var k2 = easeOut((p - KARAOKE.waveCrestRatio) / (1 - KARAOKE.waveCrestRatio));
+    return {
+        lift: KARAOKE.waveCrest + (KARAOKE.waveSettle - KARAOKE.waveCrest) * k2,
+        scale: peak + (1 - peak) * k2
+    };
+}
+
+// Sideways pop of a word group: tx in em and horizontal scale.
+function wordWobble(e) {
+    if (!KARAOKE.wobble || !(e >= 0 && e < KARAOKE.wobbleSecs))
+        return { tx: 0, sx: 1 };
+    var p = bezierEase(e / KARAOKE.wobbleSecs);
+    var peakTx = 0.05;
+    var peakSx = 1.025;
+    if (p < 0.125) {
+        var k = p / 0.125;
+        return { tx: peakTx * k, sx: 1 + (peakSx - 1) * k };
+    }
+    if (p < 0.75) {
+        var k2 = easeInOut((p - 0.125) / 0.625);
+        return { tx: peakTx * (1 - k2), sx: peakSx + (1 - peakSx) * k2 };
+    }
+    return { tx: 0, sx: 1 };
+}
+
+// Word bump: lift in em, scale, and sideways shift in em.
+function wordBounce(e, dur) {
+    if (!KARAOKE.bounceEnabled || e < 0)
+        return { lift: 0, scale: 1, side: 0 };
+    var secs = Math.max(0.01, KARAOKE.bounceSecs + Math.max(0, dur) * KARAOKE.bounceDurRatio);
+    var p = Math.min(1, e / secs);
+    var shape = KARAOKE.bounceSpring ? Math.sin(p * Math.PI * 1.5) * (1 - p) * 1.4 : Math.sin(p * Math.PI);
+    return {
+        lift: KARAOKE.bounceSettle * p + KARAOKE.bounceLift * shape,
+        scale: 1 + (KARAOKE.bounceScale - 1) * Math.max(0, shape),
+        side: KARAOKE.bounceSideEm * Math.sin(p * Math.PI)
+    };
+}
+
+// Unsung words rest `risePx` low and glide up over riseSecs once the word starts.
+// Returns a 0..1 fraction of risePx (1 = still low, 0 = at rest).
+function wordRise(e, dur) {
+    if (!KARAOKE.riseEnabled)
+        return 0;
+    var secs = Math.max(0.01, KARAOKE.riseSecs + Math.max(0, dur) * KARAOKE.riseRatio);
+    var k = Math.max(0, Math.min(1, Math.max(0, e) / secs));
+    return 1 - bezierEase(k);
+}
+
+function lettersOf(text) {
+    var s = String(text || "");
+    if (typeof Array.from === "function")
+        return Array.from(s);
+    return s.split("");
+}
+
+// Shared constant masks keep the QML gradient bindings from refreshing on frames where a
+// letter stays fully dark or fully lit.
+var MASK_DARK = [0, 0, 0.33, 0, 0.66, 0, 1, 0];
+var MASK_LIT = [0, 1, 0.33, 1, 0.66, 1, 1, 1];
+
 // Mask stops for a word's lit copy: [pos0, alpha0, pos1, alpha1, pos2, alpha2, pos3, alpha3].
 // Lit left of `start`, soft edge to `end`; mirrored when the text reads right to left.
 function sweepMask(start, end, rtl) {
@@ -559,9 +686,9 @@ function sweepMask(start, end, rtl) {
     if (b <= a)
         b = a + 0.0001;
     if (b <= 0)
-        return [0, 0, 0.33, 0, 0.66, 0, 1, 0];
+        return MASK_DARK;
     if (a >= 1)
-        return [0, 1, 0.33, 1, 0.66, 1, 1, 1];
+        return MASK_LIT;
     if (!rtl)
         return [0, 1, Math.max(0, Math.min(1, a)), 1, Math.max(0, Math.min(1, b)), 0, 1, 0];
     return [0, 0, Math.max(0, Math.min(1, 1 - b)), 0, Math.max(0, Math.min(1, 1 - a)), 1, 1, 1];

@@ -1,5 +1,6 @@
 """Tests for the private metadata-keyed lyrics cache."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -24,7 +25,10 @@ class LyricsCacheTest(unittest.TestCase):
             "source": "LRCLIB",
             "approximate": True,
             "match": {"duration": 200},
-            "lines": [{"time": 1.25, "text": "First"}, {"time": 3.5, "text": "Second"}],
+            "lines": [
+                {"time": 1.25, "text": "First", "words": [{"time": 1.25, "end": 1.6, "text": "First"}]},
+                {"time": 3.5, "text": "Second"},
+            ],
         }
 
     def test_round_trip_metadata_cache(self):
@@ -51,6 +55,29 @@ class LyricsCacheTest(unittest.TestCase):
         self.assertEqual(hit["status"], "hit")
         self.assertEqual(hit["state"]["lines"], [])
         self.assertEqual(hit["state"]["plain"], "one\ntwo")
+
+    def test_old_cache_version_is_ignored(self):
+        lyrics_cache.handle("put", {**self.track, "state": self.state})
+        cache_file = next(Path(self.temp.name).rglob("*.json"))
+        record = json.loads(cache_file.read_text())
+        record["version"] = 1
+        cache_file.write_text(json.dumps(record))
+        self.assertEqual(lyrics_cache.handle("get", self.track)["status"], "miss")
+
+    def test_invalid_word_timing_is_dropped_but_line_is_kept(self):
+        state = {
+            "status": "synced",
+            "source": "Better Lyrics",
+            "lines": [{"time": 2, "text": "Hi", "words": [
+                {"time": "bad", "text": "Hi"},
+                {"time": 2, "end": 2.5, "text": "Hi"},
+                {"time": 2.5, "text": "x" * 300},
+            ]}],
+        }
+        lyrics_cache.handle("put", {**self.track, "state": state})
+        hit = lyrics_cache.handle("get", self.track)
+        self.assertEqual(hit["status"], "hit")
+        self.assertEqual(hit["state"]["lines"][0]["words"], [{"time": 2.0, "text": "Hi", "end": 2.5}])
 
     def test_cache_files_are_private(self):
         lyrics_cache.handle("put", {**self.track, "state": self.state})

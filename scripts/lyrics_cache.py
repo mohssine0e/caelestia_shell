@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
+MAX_WORD_TEXT = 200
 MAX_CACHE_BYTES = 512_000
 MAX_LINES = 4000
 
@@ -126,7 +127,31 @@ def _clean_state(value: Any) -> dict[str, Any] | None:
             text = str(line.get("text") or "")
             if not math.isfinite(timestamp) or timestamp < 0 or len(text) > 5000:
                 return None
-            clean_lines.append({"time": timestamp, "text": text})
+            clean_line: dict[str, Any] = {"time": timestamp, "text": text}
+            words = line.get("words")
+            if isinstance(words, list) and words:
+                clean_words = []
+                for word in words:
+                    if not isinstance(word, dict):
+                        continue
+                    try:
+                        word_time = float(word.get("time"))
+                    except (TypeError, ValueError):
+                        continue
+                    word_text = str(word.get("text") or "")
+                    if not math.isfinite(word_time) or word_time < 0 or not word_text.strip() or len(word_text) > MAX_WORD_TEXT:
+                        continue
+                    clean_word: dict[str, Any] = {"time": word_time, "text": word_text}
+                    try:
+                        word_end = float(word.get("end"))
+                    except (TypeError, ValueError):
+                        word_end = None
+                    if word_end is not None and math.isfinite(word_end) and word_end > word_time:
+                        clean_word["end"] = word_end
+                    clean_words.append(clean_word)
+                if clean_words:
+                    clean_line["words"] = clean_words
+            clean_lines.append(clean_line)
         result["lines"] = clean_lines
         result["plain"] = ""
     elif status == "plain":

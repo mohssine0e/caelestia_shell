@@ -463,85 +463,164 @@ Item {
 
                     required property var modelData
                     required property int index
+                    readonly property string text: modelData.text
                     readonly property var look: Logic.wordLook(modelData, index + 1 < kLine.activeWords.length ? kLine.activeWords[index + 1].time : NaN, kLine.lineStart, kLine.lineEnd, kLine.nowTime)
-                    readonly property var mask: Logic.sweepMask(look.start, look.end, kLine.rtl)
+                    // Latin-like words split into letters for the wave; Arabic keeps one piece.
+                    readonly property bool useLetters: Logic.KARAOKE.letters && !kLine.rtl && !Logic.isArabic(text) && text.length > 0
+                    readonly property var chars: useLetters ? Logic.lettersOf(text) : [text]
+                    readonly property var bounce: Logic.wordBounce(look.e, look.dur)
+                    readonly property var wobble: Logic.wordWobble(look.e)
+                    readonly property real rise: Logic.wordRise(look.e, look.dur) * Logic.KARAOKE.risePx
+                    readonly property real em: root.mainPixelSize
+                    // Layers, masks and glow blur are the costly part. A letter only needs an
+                    // effect while its word is still being swept or its glow is still fading;
+                    // fully lit, settled letters draw as plain text.
+                    readonly property bool litOn: look.lit > 0.001
+                    readonly property bool sweeping: litOn && look.start < 1
+                    readonly property bool glowing: litOn && look.glow > 0.01
+                    readonly property bool fxOn: sweeping || glowing
 
-                    width: dimText.implicitWidth
-                    height: dimText.implicitHeight
-
-                    Text {
-                        id: dimText
-
-                        anchors.fill: parent
-                        text: wordItem.look.text
-                        color: kLine.dimColor
-                        font.family: root.fontFamily
-                        font.pixelSize: root.mainPixelSize
-                        font.weight: Font.Medium
-                        renderType: Text.NativeRendering
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
+                    width: measure.implicitWidth
+                    height: measure.implicitHeight
 
                     Text {
-                        id: litText
-
-                        anchors.fill: parent
-                        text: wordItem.look.text
-                        color: kLine.litColor
-                        font.family: root.fontFamily
-                        font.pixelSize: root.mainPixelSize
-                        font.weight: Font.Medium
-                        renderType: Text.NativeRendering
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        opacity: wordItem.look.lit
-                        visible: opacity > 0.001
-                        layer.enabled: visible
-                        layer.effect: MultiEffect {
-                            maskEnabled: true
-                            maskSource: wordMask
-                            maskThresholdMin: 0.0
-                            maskThresholdMax: 1.0
-                            maskSpreadAtMin: 0.0
-                            maskSpreadAtMax: 0.0
-                            shadowEnabled: wordItem.look.glow > 0.01
-                            shadowColor: kLine.litColor
-                            shadowOpacity: Math.min(1, wordItem.look.glow * 1.1)
-                            shadowBlur: Math.min(1, wordItem.look.glow * 0.85)
-                            shadowHorizontalOffset: 0
-                            shadowVerticalOffset: 0
-                            blurMax: 24
-                        }
-                    }
-
-                    Rectangle {
-                        id: wordMask
+                        id: measure
 
                         visible: false
-                        // Only lit words need a mask texture; unlit words draw nothing extra.
-                        layer.enabled: litText.visible
-                        width: dimText.implicitWidth
-                        height: dimText.implicitHeight
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop {
-                                position: wordItem.mask[0]
-                                color: Qt.rgba(1, 1, 1, wordItem.mask[1])
-                            }
-                            GradientStop {
-                                position: wordItem.mask[2]
-                                color: Qt.rgba(1, 1, 1, wordItem.mask[3])
-                            }
-                            GradientStop {
-                                position: wordItem.mask[4]
-                                color: Qt.rgba(1, 1, 1, wordItem.mask[5])
-                            }
-                            GradientStop {
-                                position: wordItem.mask[6]
-                                color: Qt.rgba(1, 1, 1, wordItem.mask[7])
+                        text: wordItem.text
+                        font.family: root.fontFamily
+                        font.pixelSize: root.mainPixelSize
+                        font.weight: Font.Medium
+                    }
+
+                    Item {
+                        id: wordContent
+
+                        width: wordItem.width
+                        height: wordItem.height
+                        x: (wordItem.bounce.side + wordItem.wobble.tx) * wordItem.em
+                        y: wordItem.rise - wordItem.bounce.lift * wordItem.em
+                        scale: wordItem.bounce.scale
+                        transformOrigin: Item.Center
+                        transform: Scale {
+                            xScale: wordItem.wobble.sx
+                            origin.x: wordContent.width / 2
+                            origin.y: wordContent.height / 2
+                        }
+
+                        Row {
+                            id: lettersRow
+
+                            anchors.centerIn: parent
+                            spacing: 0
+
+                            Repeater {
+                                model: wordItem.chars
+
+                                delegate: Item {
+                                    id: letterItem
+
+                                    required property string modelData
+                                    required property int index
+                                    readonly property real count: wordItem.chars.length
+                                    readonly property var wave: Logic.letterWave(letterItem.index, letterItem.count, wordItem.look.dur)
+                                    readonly property var floatLook: Logic.letterFloat(wordItem.look.e, letterItem.wave, wordItem.look.dur > Logic.KARAOKE.waveLongSecs)
+                                    readonly property bool waveOn: wordItem.useLetters && wordItem.look.lit > 0
+                                    readonly property var letterMask: Logic.sweepMask(wordItem.look.start * letterItem.count - letterItem.index, wordItem.look.end * letterItem.count - letterItem.index, kLine.rtl)
+
+                                    width: letterMeasure.implicitWidth
+                                    height: wordItem.height
+                                    y: letterItem.waveOn ? -letterItem.floatLook.lift * wordItem.em : 0
+                                    scale: letterItem.waveOn ? letterItem.floatLook.scale : 1.0
+                                    transformOrigin: Item.Center
+
+                                    Text {
+                                        id: letterMeasure
+
+                                        visible: false
+                                        text: letterItem.modelData
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.mainPixelSize
+                                        font.weight: Font.Medium
+                                    }
+
+                                    Text {
+                                        id: dimText
+
+                                        anchors.fill: parent
+                                        text: letterItem.modelData
+                                        color: kLine.dimColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.mainPixelSize
+                                        font.weight: Font.Medium
+                                        renderType: Text.NativeRendering
+                                        textFormat: Text.PlainText
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+
+                                    Text {
+                                        id: litText
+
+                                        anchors.fill: parent
+                                        text: letterItem.modelData
+                                        color: kLine.litColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: root.mainPixelSize
+                                        font.weight: Font.Medium
+                                        renderType: Text.NativeRendering
+                                        textFormat: Text.PlainText
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        opacity: wordItem.look.lit
+                                        visible: wordItem.litOn
+                                        layer.enabled: wordItem.fxOn
+                                        layer.effect: MultiEffect {
+                                            maskEnabled: wordItem.sweeping
+                                            maskSource: letterMaskRect
+                                            maskThresholdMin: 0.0
+                                            maskThresholdMax: 1.0
+                                            maskSpreadAtMin: 0.0
+                                            maskSpreadAtMax: 0.0
+                                            shadowEnabled: wordItem.glowing
+                                            shadowColor: kLine.litColor
+                                            shadowOpacity: Math.min(1, wordItem.look.glow * 1.1)
+                                            shadowBlur: Math.min(1, wordItem.look.glow * 0.85)
+                                            shadowHorizontalOffset: 0
+                                            shadowVerticalOffset: 0
+                                            blurMax: 24
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        id: letterMaskRect
+
+                                        visible: false
+                                        // Only letters of a word being swept need a mask texture.
+                                        layer.enabled: wordItem.sweeping
+                                        width: letterItem.width
+                                        height: letterItem.height
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop {
+                                                position: letterItem.letterMask[0]
+                                                color: Qt.rgba(1, 1, 1, letterItem.letterMask[1])
+                                            }
+                                            GradientStop {
+                                                position: letterItem.letterMask[2]
+                                                color: Qt.rgba(1, 1, 1, letterItem.letterMask[3])
+                                            }
+                                            GradientStop {
+                                                position: letterItem.letterMask[4]
+                                                color: Qt.rgba(1, 1, 1, letterItem.letterMask[5])
+                                            }
+                                            GradientStop {
+                                                position: letterItem.letterMask[6]
+                                                color: Qt.rgba(1, 1, 1, letterItem.letterMask[7])
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
