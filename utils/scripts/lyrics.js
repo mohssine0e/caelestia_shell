@@ -469,14 +469,9 @@ var KARAOKE = {
     bounceLift: 0.04,
     bounceScale: 1.04,
     bounceSecs: 0.32,
-    bounceSettle: 0,
-    bounceSpring: false,
-    bounceDurRatio: 0,
-    bounceSideEm: 0,
     riseEnabled: true,
     risePx: 3,
-    riseSecs: 0.4,
-    riseRatio: 0
+    riseSecs: 0.4
 };
 
 // CSS cubic-bezier timing function (same solver as Aeri). Defaults to ease.
@@ -638,17 +633,16 @@ function wordWobble(e) {
     return { tx: 0, sx: 1 };
 }
 
-// Word bump: lift in em, scale, and sideways shift in em.
+// Word bump: lift and scale, in em.
 function wordBounce(e, dur) {
     if (!KARAOKE.bounceEnabled || e < 0)
         return { lift: 0, scale: 1, side: 0 };
-    var secs = Math.max(0.01, KARAOKE.bounceSecs + Math.max(0, dur) * KARAOKE.bounceDurRatio);
-    var p = Math.min(1, e / secs);
-    var shape = KARAOKE.bounceSpring ? Math.sin(p * Math.PI * 1.5) * (1 - p) * 1.4 : Math.sin(p * Math.PI);
+    var p = Math.min(1, e / Math.max(0.01, KARAOKE.bounceSecs));
+    var shape = Math.sin(p * Math.PI);
     return {
-        lift: KARAOKE.bounceSettle * p + KARAOKE.bounceLift * shape,
+        lift: KARAOKE.bounceLift * shape,
         scale: 1 + (KARAOKE.bounceScale - 1) * Math.max(0, shape),
-        side: KARAOKE.bounceSideEm * Math.sin(p * Math.PI)
+        side: 0
     };
 }
 
@@ -657,8 +651,7 @@ function wordBounce(e, dur) {
 function wordRise(e, dur) {
     if (!KARAOKE.riseEnabled)
         return 0;
-    var secs = Math.max(0.01, KARAOKE.riseSecs + Math.max(0, dur) * KARAOKE.riseRatio);
-    var k = Math.max(0, Math.min(1, Math.max(0, e) / secs));
+    var k = Math.max(0, Math.min(1, Math.max(0, e) / Math.max(0.01, KARAOKE.riseSecs)));
     return 1 - bezierEase(k);
 }
 

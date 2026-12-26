@@ -52,12 +52,10 @@ Singleton {
 
     property int requestSerial: 0
     property var activeXhr: null
-    property bool betterLyricsAuthDenied: false
 
     readonly property bool loading: status === "loading"
     readonly property bool hasLyrics: status === "synced" && lines.length > 0
     readonly property string effectiveApiKey: apiKey.length > 0 ? apiKey : (Quickshell.env("BETTER_LYRICS_API_KEY") || "")
-    onEffectiveApiKeyChanged: betterLyricsAuthDenied = false
 
     // Results are kept for the session so skipping back to a track does not refetch it. Only real
     // answers are cached; misses and network errors are retried on the next play.
@@ -147,10 +145,7 @@ Singleton {
 
     function startProviderLookup(serial: int): void {
         if (serial !== root.requestSerial) return;
-        if (root.betterLyricsAuthDenied)
-            root.startLrclib(serial);
-        else
-            root.fetchTtml(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
+        root.fetchTtml(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
     }
 
     Process {
@@ -403,7 +398,6 @@ Singleton {
             if (serial !== root.requestSerial)
                 return;
             if (err === "HTTP 401" || err === "HTTP 403") {
-                root.betterLyricsAuthDenied = true;
                 root.startLrclib(serial);
                 return;
             }
@@ -426,8 +420,6 @@ Singleton {
         root.getJson(url, serial, function (err, text) {
             if (serial !== root.requestSerial)
                 return;
-            if (err === "HTTP 401" || err === "HTTP 403")
-                root.betterLyricsAuthDenied = true;
             if (!err) {
                 try {
                     const obj = JSON.parse(text);
