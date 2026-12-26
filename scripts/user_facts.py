@@ -447,7 +447,7 @@ def run_command(cmd, payload):
         return mutate(lambda d: delete_facts(d, payload.get("ids"), payload.get("source_ai"),
                                              payload.get("batch_id")), expected)
     if cmd == "import":
-        from facts_import import import_file
+        from tools.facts_import import import_file
         return import_file(payload.get("path", ""), source_ai=payload.get("source_ai", ""),
                            dry_run=payload.get("dry_run", True) is not False)
     raise StoreError("unknown_command", f"Unknown command: {cmd}")

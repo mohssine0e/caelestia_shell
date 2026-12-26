@@ -7,15 +7,15 @@ captures remain byte-for-byte intact. A database backup precedes the transaction
 import argparse
 import json
 import sqlite3
+import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-try:
-    import notes_backend as notes
-    import refine_kubernetes_notes as first_pass
-except ModuleNotFoundError:
-    from scripts import notes_backend as notes
-    from scripts import refine_kubernetes_notes as first_pass
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import notes_backend as notes
+import refine_kubernetes_notes as first_pass
 
 KEY = 'kubernetes-practical-depth-2026-11-22'
 ROOT = 'https://kubernetes.io/docs/'

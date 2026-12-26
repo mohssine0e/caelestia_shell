@@ -344,6 +344,12 @@ Singleton {
     onPlayerChanged: syncDebounce.restart()
     Component.onCompleted: root.syncTrack()
 
+    // Lets us see later whether the C++ fallback provider is still needed.
+    onProviderChanged: {
+        if (root.provider === "shell")
+            console.info("Lyrics: using C++ shell provider for", root.player ? root.player.trackArtist : "", "-", root.player ? root.player.trackTitle : "");
+    }
+
     Process {
         id: translateProc
         property int serial: -1

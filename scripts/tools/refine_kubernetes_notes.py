@@ -8,13 +8,14 @@ This script never runs as part of schema migration or normal Notes startup.
 import argparse
 import json
 import sqlite3
+import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
-try:
-    import notes_backend as notes
-except ModuleNotFoundError:
-    from scripts import notes_backend as notes
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import notes_backend as notes
 
 KEY = 'kubernetes-compact-review-2026-11-22'
 ROOT = 'https://kubernetes.io/docs/'

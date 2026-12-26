@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "utils", "scripts", "lyrics.js"), "utf8").replace(/^\.pragma library\s*$/m, "");
-const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState", "KARAOKE", "wordLook", "lineScale", "sweepMask", "letterWave", "letterFloat", "wordWobble", "wordBounce", "wordRise", "lettersOf"];
+const names = ["LEAD_SECONDS", "GAP_MIN_SECONDS", "isInstrumentalMarker", "isArabic", "isMostlyArabic", "parseTime", "parseLrc", "parseTtml", "parseQrc", "parseQrcWords", "cleanQrc", "normalizeLines", "scaleLines", "hasVocalLines", "indexForTime", "timeForIndex", "msUntilNextLine", "rowsForIndex", "overlayState", "KARAOKE", "wordLook", "lineScale", "sweepMask", "letterWave", "letterFloat", "wordWobble", "wordBounce", "wordRise", "lettersOf"];
 const L = new Function(src + "\nreturn {" + names.join(",") + "};")();
 
 let passed = 0;
@@ -285,6 +285,73 @@ test("overlay: plain or missing lyrics show notes without a message", () => {
 });
 test("overlay: explicit instrumental track shows notes", () => assert.strictEqual(mode({ status: "instrumental" }), "notes"));
 test("overlay: idle hides", () => assert.strictEqual(mode({ status: "idle" }), "hidden"));
+
+// --- TTML / QRC parsers --------------------------------------------------------------------
+
+test("parseTtml: paragraphs with time, end and text", () => {
+    const ttml = '<tt><body><div>' + '<p begin="00:00:01.000" end="00:00:03.000"><span>Hello</span> <span>there</span></p>' + '<p begin="00:00:10.000" end="00:00:12.000">Again</p>' + '</div></body></tt>';
+    const lines = L.parseTtml(ttml);
+    assert.strictEqual(lines.length, 2);
+    near(lines[0].time, 1);
+    near(lines[0].end, 3);
+    assert.strictEqual(lines[1].text, "Again");
+});
+
+test("parseTtml: word spans keep their own times and decode entities", () => {
+    const ttml = '<tt><body><div>' + '<p begin="00:00:01.000" end="00:00:03.000"><span begin="00:00:01.000" end="00:00:01.500">Hello</span> <span begin="00:00:01.500" end="00:00:03.000">wo&amp;ld</span></p>' + '</div></body></tt>';
+    const lines = L.parseTtml(ttml);
+    assert.strictEqual(lines.length, 1);
+    assert.strictEqual(lines[0].text, "Hello wo&ld");
+    assert.strictEqual(lines[0].words.length, 2);
+    near(lines[0].words[0].time, 1);
+    near(lines[0].words[0].end, 1.5);
+    nested({ text: lines[0].words[1].text, time: lines[0].words[1].time }, { text: "wo&ld", time: 1.5 });
+});
+
+function nested(actual, expected) {
+    for (const key of Object.keys(expected)) {
+        if (typeof expected[key] === "number")
+            near(actual[key], expected[key]);
+        else
+            assert.strictEqual(actual[key], expected[key]);
+    }
+}
+
+test("parseQrc: QrcInfos wrapper gives lines and timed words", () => {
+    const qrc = '<QrcInfos><LyricInfo><Lyric_1 LyricType="1" LyricContent="[1000,2000]Hel(1000,500)lo(1500,500)\n[5000,1000]World(5000,1000)"/></LyricInfo></QrcInfos>';
+    const lines = L.parseQrc(qrc);
+    assert.strictEqual(lines.length, 2);
+    assert.strictEqual(lines[0].text, "Hello");
+    near(lines[0].end, 3);
+    assert.strictEqual(lines[0].words.length, 1);
+    assert.strictEqual(lines[0].words[0].text, "Hello");
+    near(lines[0].words[0].time, 1);
+    near(lines[0].words[0].end, 2);
+});
+
+test("parseQrc: angle word form and plain LRC rows", () => {
+    const qrc = "[1000,2000]<1000,1000>One <2000,1000>two";
+    const lines = L.parseQrc(qrc);
+    assert.strictEqual(lines.length, 1);
+    assert.strictEqual(lines[0].text, "One two");
+    assert.strictEqual(lines[0].words.length, 2);
+    near(lines[0].words[1].time, 2);
+    const lrc = L.parseQrc("[00:01.00][00:20.00]Twice");
+    assert.strictEqual(lrc.length, 2);
+    near(lrc[1].time, 20);
+    assert.strictEqual(lrc[1].text, "Twice");
+});
+
+test("cleanQrc: drops credit rows and early title row", () => {
+    const parsed = [
+        { time: 0, text: "Lyrics by: Someone" },
+        { time: 0, text: "Song - Artist" },
+        { time: 2, text: "Song" },
+        { time: 5, text: "Song" },
+        { time: 8, text: "Real line" }
+    ];
+    assert.deepStrictEqual(L.cleanQrc(parsed, "Song", "Artist").map(l => l.text), ["Song", "Real line"]);
+});
 
 console.log(`lyrics_logic: ${passed} passed, ${failures.length} failed`);
 if (failures.length) {

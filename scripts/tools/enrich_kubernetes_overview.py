@@ -7,14 +7,14 @@ intact and a SQLite snapshot is made before applying the transaction.
 import argparse
 import json
 import sqlite3
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
-try:
-    import notes_backend as notes
-    import deepen_kubernetes_notes as previous
-except ModuleNotFoundError:
-    from scripts import notes_backend as notes
-    from scripts import deepen_kubernetes_notes as previous
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import notes_backend as notes
+import deepen_kubernetes_notes as previous
 
 
 KEY = 'kubernetes-overview-diagrams-2026-11-22'

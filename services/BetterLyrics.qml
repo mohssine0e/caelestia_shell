@@ -52,6 +52,13 @@ Singleton {
 
     property int requestSerial: 0
     property var activeXhr: null
+    // Request seams; tests replace them to avoid the network and the LRCLIB process.
+    property var fetchJson: function (url, serial, done) {
+        root.getJson(url, serial, done);
+    }
+    property var fallbackToLrclib: function (serial) {
+        root.startLrclib(serial);
+    }
 
     readonly property bool loading: status === "loading"
     readonly property bool hasLyrics: status === "synced" && lines.length > 0
@@ -394,11 +401,11 @@ Singleton {
 
     function fetchTtml(serial: int, artist: string, title: string, album: string, duration: real): void {
         const url = root.buildUrl("https://api.betterlyrics.org/getLyrics", artist, title, album, duration);
-        root.getJson(url, serial, function (err, text) {
+        root.fetchJson(url, serial, function (err, text) {
             if (serial !== root.requestSerial)
                 return;
             if (err === "HTTP 401" || err === "HTTP 403") {
-                root.startLrclib(serial);
+                root.fallbackToLrclib(serial);
                 return;
             }
             if (!err) {
@@ -417,7 +424,7 @@ Singleton {
 
     function fetchQq(serial: int, artist: string, title: string, album: string, duration: real): void {
         const url = root.buildUrl("https://api.betterlyrics.org/qq/getLyrics", artist, title, album, duration);
-        root.getJson(url, serial, function (err, text) {
+        root.fetchJson(url, serial, function (err, text) {
             if (serial !== root.requestSerial)
                 return;
             if (!err) {
@@ -430,7 +437,7 @@ Singleton {
                     // Fall through to LRCLIB.
                 }
             }
-            root.startLrclib(serial);
+            root.fallbackToLrclib(serial);
         });
     }
 
@@ -595,275 +602,24 @@ Singleton {
         }
     }
 
-    // QRC files start with title/credit rows before the actual lyrics.
-    function cleanQrc(parsed, title, artist) {
-        const out = [];
-        for (let i = 0; i < parsed.length; i++) {
-            const item = parsed[i];
-            const text = item.text;
-            if (/^(lyrics|composed|written|produced|arranged)\s+by\s*[:：]/i.test(text))
-                continue;
-            if (/^(作词|作曲|编曲|制作人|监制)\s*[:：]/.test(text))
-                continue;
-            if (title && artist && text === title + " - " + artist)
-                continue;
-            if (title && text === title && item.time < 5)
-                continue;
-            out.push(item);
-        }
-        return out;
-    }
-
-    function fromCodePoint(cp) {
-        if (String.fromCodePoint)
-            return String.fromCodePoint(cp);
-        if (cp <= 0xFFFF)
-            return String.fromCharCode(cp);
-        cp -= 0x10000;
-        return String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
-    }
-
-    function decodeEntities(s) {
-        if (s === undefined || s === null)
-            return "";
-        return String(s).replace(/&#x([0-9a-fA-F]+);/g, function (_, h) {
-            return root.fromCodePoint(parseInt(h, 16));
-        }).replace(/&#([0-9]+);/g, function (_, d) {
-            return root.fromCodePoint(parseInt(d, 10));
-        }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    }
-
-    // Text of one <p> block. Background-vocal spans (ttm:role="x-bg") are skipped, matching the
-    // midnight-shell parser; everything else contributes its text.
-    function paragraphText(body) {
-        const tokenRe = /<[^>]*>|[^<]+/g;
-        const stack = [];
-        let out = "";
-        let m;
-        while ((m = tokenRe.exec(body)) !== null) {
-            const tok = m[0];
-            if (tok.charAt(0) === "<") {
-                const isClose = /^<\s*\//.test(tok);
-                const selfClosing = /\/\s*>$/.test(tok);
-                const nameMatch = /^<\s*\/?\s*([A-Za-z0-9:_-]+)/.exec(tok);
-                const name = nameMatch ? nameMatch[1].toLowerCase() : "";
-                if (name === "br") {
-                    if (stack.indexOf(true) === -1)
-                        out += " ";
-                    continue;
-                }
-                if (name !== "span")
-                    continue;
-                if (isClose) {
-                    if (stack.length > 0)
-                        stack.pop();
-                } else if (!selfClosing) {
-                    stack.push(/(?:ttm:)?role\s*=\s*["']x-bg["']/i.test(tok));
-                }
-            } else if (stack.indexOf(true) === -1) {
-                out += tok;
-            }
-        }
-        return root.decodeEntities(out).replace(/\u00A0/g, " ").replace(/\s+/g, " ").trim();
-    }
-
-    // Word timing of one <p> block: timed <span begin/end> pieces keep their times, other text
-    // uses the line time. Background-vocal spans (ttm:role="x-bg") are skipped. Untimed text
-    // tokens between spans stay word separators.
-    function paragraphWords(body, lineStart, lineEnd) {
-        const tokenRe = /<[^>]*>|[^<]+/g;
-        const stack = [];
-        const spans = [];
-        let m;
-        function attrTime(tok, name) {
-            const re = new RegExp("\\b" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", "i");
-            const hit = re.exec(tok);
-            return hit ? root.parseTime(hit[1]) : NaN;
-        }
-        function add(text) {
-            let time = NaN;
-            let end = NaN;
-            for (let i = stack.length - 1; i >= 0; i--) {
-                if (isFinite(stack[i].time)) {
-                    time = stack[i].time;
-                    end = stack[i].end;
-                    break;
-                }
-            }
-            if (!isFinite(time)) {
-                time = lineStart;
-                end = lineEnd;
-            }
-            spans.push({ text: text, time: time, end: end });
-        }
-        while ((m = tokenRe.exec(body)) !== null) {
-            const tok = m[0];
-            if (tok.charAt(0) === "<") {
-                const isClose = /^<\s*\//.test(tok);
-                const selfClosing = /\/\s*>$/.test(tok);
-                const nameMatch = /^<\s*\/?\s*([A-Za-z0-9:_-]+)/.exec(tok);
-                const name = nameMatch ? nameMatch[1].toLowerCase() : "";
-                if (name === "br") {
-                    if (!stack.some(e => e.skip))
-                        add(" ");
-                    continue;
-                }
-                if (name !== "span")
-                    continue;
-                if (isClose) {
-                    if (stack.length > 0)
-                        stack.pop();
-                } else if (!selfClosing) {
-                    const skip = /(?:ttm:)?role\s*=\s*["']x-bg["']/i.test(tok) || stack.some(e => e.skip);
-                    const time = attrTime(tok, "begin");
-                    let end = attrTime(tok, "end");
-                    if (!isFinite(end)) {
-                        const dur = attrTime(tok, "dur");
-                        if (isFinite(dur) && isFinite(time))
-                            end = time + dur;
-                    }
-                    stack.push({ skip: skip, time: time, end: end });
-                }
-            } else if (!stack.some(e => e.skip)) {
-                add(root.decodeEntities(tok).replace(/\u00A0/g, " "));
-            }
-        }
-        return Logic.wordsFromSpans(spans, lineStart, lineEnd);
-    }
-
+    // Parsing lives in utils/scripts/lyrics.js so node tests can cover it.
     function parseTime(value) {
         return Logic.parseTime(value);
     }
 
     function parseTtml(ttml) {
-        const out = [];
-        if (!ttml)
-            return out;
-        const pRe = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
-        let m;
-        while ((m = pRe.exec(ttml)) !== null) {
-            const attrs = m[1] || "";
-            const body = m[2] || "";
-            const beginMatch = /\bbegin\s*=\s*["']([^"']*)["']/i.exec(attrs);
-            const time = beginMatch ? root.parseTime(beginMatch[1]) : NaN;
-            if (!isFinite(time))
-                continue;
-            const endMatch = /\bend\s*=\s*["']([^"']*)["']/i.exec(attrs);
-            const durMatch = /\bdur\s*=\s*["']([^"']*)["']/i.exec(attrs);
-            let end = endMatch ? root.parseTime(endMatch[1]) : NaN;
-            if (!isFinite(end) && durMatch)
-                end = time + root.parseTime(durMatch[1]);
-            const words = root.paragraphWords(body, time, end);
-            const joined = words.map(w => w.text).join(" ");
-            const text = words.length > 0 ? joined : root.paragraphText(body);
-            if (text.length === 0)
-                continue;
-            const item = {
-                "time": time,
-                "end": end,
-                "text": text
-            };
-            if (words.length > 0)
-                item.words = words;
-            out.push(item);
-        }
-        return out;
+        return Logic.parseTtml(ttml);
     }
 
-    // Word timing of one QRC row. Standard rows write "word(startMs,durMs)"; the older form
-    // writes "<startMs,durMs>word". Any other text becomes one untimed span.
     function parseQrcWords(content, lineStart, lineEnd) {
-        const spans = [];
-        const roundRe = /([^()]*?)\((\d+),(\d+)\)/g;
-        let m;
-        while ((m = roundRe.exec(content)) !== null) {
-            const text = root.decodeEntities(m[1]).replace(/\u00A0/g, " ");
-            const start = parseInt(m[2], 10) / 1000;
-            const end = (parseInt(m[2], 10) + parseInt(m[3], 10)) / 1000;
-            if (text.length > 0)
-                spans.push({ text: text, time: start, end: end });
-        }
-        if (spans.length === 0) {
-            const angleRe = /<(\d+),(\d+)>/g;
-            let lastStart = NaN;
-            let lastEnd = NaN;
-            let lastIndex = 0;
-            while ((m = angleRe.exec(content)) !== null) {
-                const chunk = content.slice(lastIndex, m.index);
-                if (chunk.length > 0 && isFinite(lastStart))
-                    spans.push({ text: root.decodeEntities(chunk).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
-                lastStart = parseInt(m[1], 10) / 1000;
-                lastEnd = (parseInt(m[1], 10) + parseInt(m[2], 10)) / 1000;
-                lastIndex = angleRe.lastIndex;
-            }
-            const tail = content.slice(lastIndex);
-            if (tail.length > 0 && isFinite(lastStart))
-                spans.push({ text: root.decodeEntities(tail).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
-        }
-        return Logic.wordsFromSpans(spans, lineStart, lineEnd);
+        return Logic.parseQrcWords(content, lineStart, lineEnd);
     }
 
-    // QRC payload from /qq/getLyrics: either the QrcInfos XML wrapper or bare QRC content.
-    // Line entries look like "[startMs,durationMs]text(wordStart,wordDur) ...". LRC rows are
-    // accepted too, with the same rules as LRCLIB (several timestamps per row, [offset:]).
     function parseQrc(payload) {
-        const out = [];
-        if (!payload)
-            return out;
-        let content = String(payload);
+        return Logic.parseQrc(payload);
+    }
 
-        // QRC attributes are not XML-escaped, so a lyric that contains a quote would cut a
-        // non-greedy match short. The value is the last quoted part of the tag, so match
-        // greedily up to the tag close instead.
-        const attr = /LyricContent\s*=\s*"([\s\S]*)"\s*\/>/.exec(content);
-        if (attr) {
-            content = attr[1];
-        } else {
-            const attr2 = /LyricContent\s*=\s*"([\s\S]*)"\s*>/.exec(content);
-            if (attr2)
-                content = attr2[1];
-        }
-
-        content = root.decodeEntities(content);
-        const rows = content.split(/\r?\n/);
-        const lrcRows = [];
-        for (let i = 0; i < rows.length; i++) {
-            const raw = rows[i];
-            const qrc = /^\s*\[(\d+),(\d+)\]\s*(.*)$/.exec(raw);
-            if (qrc) {
-                const time = parseInt(qrc[1], 10) / 1000;
-                const dur = parseInt(qrc[2], 10) / 1000;
-                const lineEnd = dur > 0 ? time + dur : NaN;
-                const words = root.parseQrcWords(qrc[3], time, lineEnd);
-                let text;
-                if (words.length > 0) {
-                    text = words.map(w => w.text).join(" ");
-                } else {
-                    text = qrc[3].replace(/\(\d+,\d+\)/g, "").replace(/<\d+,\d+>/g, "");
-                    text = root.decodeEntities(text).replace(/\s+/g, " ").trim();
-                }
-                if (text.length > 0) {
-                    const item = {
-                        "time": time,
-                        "end": lineEnd,
-                        "text": text
-                    };
-                    if (words.length > 0)
-                        item.words = words;
-                    out.push(item);
-                }
-                continue;
-            }
-            if (/^\s*\[(\d+:\d+|offset:)/i.test(raw))
-                lrcRows.push(raw);
-        }
-
-        // Plain LRC lines are also accepted as a last resort.
-        if (lrcRows.length > 0) {
-            const lrc = Logic.parseLrc(lrcRows.join("\n")).lines;
-            for (let j = 0; j < lrc.length; j++)
-                out.push(lrc[j]);
-        }
-        return out;
+    function cleanQrc(parsed, title, artist) {
+        return Logic.cleanQrc(parsed, title, artist);
     }
 }

@@ -3,7 +3,7 @@ import unittest
 
 from memory_test_support import TempConfig
 
-import facts_import
+from tools import facts_import
 import user_facts as store
 
 

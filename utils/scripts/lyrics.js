@@ -743,3 +743,276 @@ function overlayState(s) {
         return hidden;
     }
 }
+
+// --- TTML / QRC parsing ----------------------------------------------------------------
+
+function fromCodePoint(cp) {
+    if (String.fromCodePoint)
+        return String.fromCodePoint(cp);
+    if (cp <= 0xFFFF)
+        return String.fromCharCode(cp);
+    cp -= 0x10000;
+    return String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+}
+
+function decodeEntities(s) {
+    if (s === undefined || s === null)
+        return "";
+    return String(s).replace(/&#x([0-9a-fA-F]+);/g, function (_, h) {
+        return fromCodePoint(parseInt(h, 16));
+    }).replace(/&#([0-9]+);/g, function (_, d) {
+        return fromCodePoint(parseInt(d, 10));
+    }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
+function attrTime(tok, name) {
+    var re = new RegExp("\\b" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", "i");
+    var hit = re.exec(tok);
+    return hit ? parseTime(hit[1]) : NaN;
+}
+
+// Text of one <p> block. Background-vocal spans (ttm:role="x-bg") are skipped, matching the
+// midnight-shell parser; everything else contributes its text.
+function paragraphText(body) {
+    var tokenRe = /<[^>]*>|[^<]+/g;
+    var stack = [];
+    var out = "";
+    var m;
+    while ((m = tokenRe.exec(body)) !== null) {
+        var tok = m[0];
+        if (tok.charAt(0) === "<") {
+            var isClose = /^<\s*\//.test(tok);
+            var selfClosing = /\/\s*>$/.test(tok);
+            var nameMatch = /^<\s*\/?\s*([A-Za-z0-9:_-]+)/.exec(tok);
+            var name = nameMatch ? nameMatch[1].toLowerCase() : "";
+            if (name === "br") {
+                if (stack.indexOf(true) === -1)
+                    out += " ";
+                continue;
+            }
+            if (name !== "span")
+                continue;
+            if (isClose) {
+                if (stack.length > 0)
+                    stack.pop();
+            } else if (!selfClosing) {
+                stack.push(/(?:ttm:)?role\s*=\s*["']x-bg["']/i.test(tok));
+            }
+        } else if (stack.indexOf(true) === -1) {
+            out += tok;
+        }
+    }
+    return cleanText(decodeEntities(out));
+}
+
+// Word timing of one <p> block: timed <span begin/end> pieces keep their times, other text
+// uses the line time. Background-vocal spans (ttm:role="x-bg") are skipped. Untimed text
+// tokens between spans stay word separators.
+function paragraphWords(body, lineStart, lineEnd) {
+    var tokenRe = /<[^>]*>|[^<]+/g;
+    var stack = [];
+    var spans = [];
+    var m;
+    function add(text) {
+        var time = NaN;
+        var end = NaN;
+        for (var i = stack.length - 1; i >= 0; i--) {
+            if (isFinite(stack[i].time)) {
+                time = stack[i].time;
+                end = stack[i].end;
+                break;
+            }
+        }
+        if (!isFinite(time)) {
+            time = lineStart;
+            end = lineEnd;
+        }
+        spans.push({ text: text, time: time, end: end });
+    }
+    while ((m = tokenRe.exec(body)) !== null) {
+        var tok = m[0];
+        if (tok.charAt(0) === "<") {
+            var isClose = /^<\s*\//.test(tok);
+            var selfClosing = /\/\s*>$/.test(tok);
+            var nameMatch = /^<\s*\/?\s*([A-Za-z0-9:_-]+)/.exec(tok);
+            var name = nameMatch ? nameMatch[1].toLowerCase() : "";
+            if (name === "br") {
+                if (!stack.some(function (e) { return e.skip; }))
+                    add(" ");
+                continue;
+            }
+            if (name !== "span")
+                continue;
+            if (isClose) {
+                if (stack.length > 0)
+                    stack.pop();
+            } else if (!selfClosing) {
+                var skip = /(?:ttm:)?role\s*=\s*["']x-bg["']/i.test(tok) || stack.some(function (e) { return e.skip; });
+                var time = attrTime(tok, "begin");
+                var end = attrTime(tok, "end");
+                if (!isFinite(end)) {
+                    var dur = attrTime(tok, "dur");
+                    if (isFinite(dur) && isFinite(time))
+                        end = time + dur;
+                }
+                stack.push({ skip: skip, time: time, end: end });
+            }
+        } else if (!stack.some(function (e) { return e.skip; })) {
+            add(decodeEntities(tok).replace(/\u00A0/g, " "));
+        }
+    }
+    return wordsFromSpans(spans, lineStart, lineEnd);
+}
+
+// TTML (<p begin/end> paragraphs, optional timed <span> words). One item per paragraph:
+// { time, end, text, words? }.
+function parseTtml(ttml) {
+    var out = [];
+    if (!ttml)
+        return out;
+    var pRe = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
+    var m;
+    while ((m = pRe.exec(ttml)) !== null) {
+        var attrs = m[1] || "";
+        var body = m[2] || "";
+        var beginMatch = /\bbegin\s*=\s*["']([^"']*)["']/i.exec(attrs);
+        var time = beginMatch ? parseTime(beginMatch[1]) : NaN;
+        if (!isFinite(time))
+            continue;
+        var endMatch = /\bend\s*=\s*["']([^"']*)["']/i.exec(attrs);
+        var durMatch = /\bdur\s*=\s*["']([^"']*)["']/i.exec(attrs);
+        var end = endMatch ? parseTime(endMatch[1]) : NaN;
+        if (!isFinite(end) && durMatch)
+            end = time + parseTime(durMatch[1]);
+        var words = paragraphWords(body, time, end);
+        var joined = words.map(function (w) { return w.text; }).join(" ");
+        var text = words.length > 0 ? joined : paragraphText(body);
+        if (text.length === 0)
+            continue;
+        var item = {
+            "time": time,
+            "end": end,
+            "text": text
+        };
+        if (words.length > 0)
+            item.words = words;
+        out.push(item);
+    }
+    return out;
+}
+
+// Word timing of one QRC row. Standard rows write "word(startMs,durMs)"; the older form
+// writes "<startMs,durMs>word". Any other text becomes one untimed span.
+function parseQrcWords(content, lineStart, lineEnd) {
+    var spans = [];
+    var roundRe = /([^()]*?)\((\d+),(\d+)\)/g;
+    var m;
+    while ((m = roundRe.exec(content)) !== null) {
+        var text = decodeEntities(m[1]).replace(/\u00A0/g, " ");
+        var start = parseInt(m[2], 10) / 1000;
+        var end = (parseInt(m[2], 10) + parseInt(m[3], 10)) / 1000;
+        if (text.length > 0)
+            spans.push({ text: text, time: start, end: end });
+    }
+    if (spans.length === 0) {
+        var angleRe = /<(\d+),(\d+)>/g;
+        var lastStart = NaN;
+        var lastEnd = NaN;
+        var lastIndex = 0;
+        while ((m = angleRe.exec(content)) !== null) {
+            var chunk = content.slice(lastIndex, m.index);
+            if (chunk.length > 0 && isFinite(lastStart))
+                spans.push({ text: decodeEntities(chunk).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
+            lastStart = parseInt(m[1], 10) / 1000;
+            lastEnd = (parseInt(m[1], 10) + parseInt(m[2], 10)) / 1000;
+            lastIndex = angleRe.lastIndex;
+        }
+        var tail = content.slice(lastIndex);
+        if (tail.length > 0 && isFinite(lastStart))
+            spans.push({ text: decodeEntities(tail).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
+    }
+    return wordsFromSpans(spans, lineStart, lineEnd);
+}
+
+// QRC payload from /qq/getLyrics: either the QrcInfos XML wrapper or bare QRC content.
+// Line entries look like "[startMs,durationMs]text(wordStart,wordDur) ...". LRC rows are
+// accepted too, with the same rules as LRCLIB (several timestamps per row, [offset:]).
+function parseQrc(payload) {
+    var out = [];
+    if (!payload)
+        return out;
+    var content = String(payload);
+
+    // QRC attributes are not XML-escaped, so a lyric that contains a quote would cut a
+    // non-greedy match short. The value is the last quoted part of the tag, so match
+    // greedily up to the tag close instead.
+    var attr = /LyricContent\s*=\s*"([\s\S]*)"\s*\/>/.exec(content);
+    if (attr) {
+        content = attr[1];
+    } else {
+        var attr2 = /LyricContent\s*=\s*"([\s\S]*)"\s*>/.exec(content);
+        if (attr2)
+            content = attr2[1];
+    }
+
+    content = decodeEntities(content);
+    var rows = content.split(/\r?\n/);
+    var lrcRows = [];
+    for (var i = 0; i < rows.length; i++) {
+        var raw = rows[i];
+        var qrc = /^\s*\[(\d+),(\d+)\]\s*(.*)$/.exec(raw);
+        if (qrc) {
+            var time = parseInt(qrc[1], 10) / 1000;
+            var dur = parseInt(qrc[2], 10) / 1000;
+            var lineEnd = dur > 0 ? time + dur : NaN;
+            var words = parseQrcWords(qrc[3], time, lineEnd);
+            var text;
+            if (words.length > 0) {
+                text = words.map(function (w) { return w.text; }).join(" ");
+            } else {
+                text = qrc[3].replace(/\(\d+,\d+\)/g, "").replace(/<\d+,\d+>/g, "");
+                text = cleanText(decodeEntities(text));
+            }
+            if (text.length > 0) {
+                var item = {
+                    "time": time,
+                    "end": lineEnd,
+                    "text": text
+                };
+                if (words.length > 0)
+                    item.words = words;
+                out.push(item);
+            }
+            continue;
+        }
+        if (/^\s*\[(\d+:\d+|offset:)/i.test(raw))
+            lrcRows.push(raw);
+    }
+
+    // Plain LRC lines are also accepted as a last resort.
+    if (lrcRows.length > 0) {
+        var lrc = parseLrc(lrcRows.join("\n")).lines;
+        for (var j = 0; j < lrc.length; j++)
+            out.push(lrc[j]);
+    }
+    return out;
+}
+
+// QRC files start with title/credit rows before the actual lyrics.
+function cleanQrc(parsed, title, artist) {
+    var out = [];
+    for (var i = 0; i < (parsed ? parsed.length : 0); i++) {
+        var item = parsed[i];
+        var text = item.text;
+        if (/^(lyrics|composed|written|produced|arranged)\s+by\s*[:：]/i.test(text))
+            continue;
+        if (/^(作词|作曲|编曲|制作人|监制)\s*[:：]/.test(text))
+            continue;
+        if (title && artist && text === title + " - " + artist)
+            continue;
+        if (title && text === title && item.time < 5)
+            continue;
+        out.push(item);
+    }
+    return out;
+}

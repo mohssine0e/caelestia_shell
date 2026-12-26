@@ -169,6 +169,33 @@ TestCase {
         compare(lrc[1].text, "Twice");
     }
 
+    function test_authErrorFallsBackToLrclibOnEveryTrack() {
+        const calls = [];
+        const lrclib = [];
+        svc.fetchJson = function (url, serial, done) {
+            calls.push(url);
+            done("HTTP 401", null);
+        };
+        svc.fallbackToLrclib = function (serial) {
+            lrclib.push(serial);
+        };
+
+        svc.setTrack("Artist", "Song A", "", 200);
+        const serialA = svc.requestSerial;
+        svc.fetchTtml(serialA, "Artist", "Song A", "", 200);
+        compare(calls.length, 1);
+        compare(lrclib.length, 1);
+        compare(lrclib[0], serialA);
+
+        // A 401 on one track must not disable Better Lyrics for later tracks.
+        svc.setTrack("Artist", "Song B", "", 200);
+        const serialB = svc.requestSerial;
+        svc.fetchTtml(serialB, "Artist", "Song B", "", 200);
+        compare(calls.length, 2);
+        compare(lrclib.length, 2);
+        compare(lrclib[1], serialB);
+    }
+
     function test_ttmlWordSpans() {
         const ttml = '<tt><body><div>' + '<p begin="00:00:01.000" end="00:00:03.000"><span begin="00:00:01.000" end="00:00:01.500">Hello</span> <span begin="00:00:01.500" end="00:00:03.000">world</span></p>' + '</div></body></tt>';
         const lines = svc.parseTtml(ttml);
