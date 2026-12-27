@@ -41,7 +41,27 @@ Scope {
     property string buffer
     property bool pendingShutdown: false
 
+    // Face auth retry policy: a failed scan retries once automatically, then
+    // stops and waits for the user to try again (Enter on an empty field or a
+    // click on the face icon). pam_visage returns PAM_IGNORE for "no face in
+    // frame", "no match" and daemon errors, which arrives in Quickshell as
+    // PamResult.Error rather than Failed; counting it as a try lets the normal
+    // maxFaceAuthTries budget and attempt dots work. maxFaceAuthTries=3 stays
+    // under visaged's 5-failures-in-60s lockout.
+    property bool faceAutoRetryPending: false
+    property bool faceAutoRetried: false
+    property bool faceAbortedByUser: false
+
     signal flashMsg
+
+    function startFace(): void {
+        if (!face.canAttempt || face.active)
+            return;
+        faceAbortedByUser = false;
+        faceAutoRetryPending = false;
+        faceAutoRetried = false;
+        face.start();
+    }
 
     function handleKey(event: KeyEvent): void {
         if (passwd.active)
@@ -49,14 +69,17 @@ Scope {
 
         // Trigger face auth on enter while empty buffer
         if (face.canAttempt && !face.active && (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) && buffer.length === 0)
-            return face.start(); // Gate on active so double enter still allows empty password
+            return startFace(); // Gate on active so double enter still allows empty password
 
         if (state === Pam.MaxTries)
             return;
 
         // Abort face auth on pwd input
-        if (face.active)
+        if (face.active) {
+            faceAbortedByUser = true;
+            faceAutoRetryPending = false;
             face.abort();
+        }
 
         if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
             lockMessage = "";
@@ -149,6 +172,21 @@ Scope {
         }
     }
 
+    Timer {
+        id: faceRetryTimer
+
+        interval: 700
+        onTriggered: {
+            if (root.faceAutoRetryPending && !root.faceAbortedByUser && root.lock.secure
+                && face.canAttempt && !face.active && !root.passwd.active && root.buffer.length === 0) {
+                root.faceAutoRetryPending = false;
+                face.start();
+            } else {
+                root.faceAutoRetryPending = false;
+            }
+        }
+    }
+
     ManualPamContext {
         id: fprint
 
@@ -172,7 +210,7 @@ Scope {
     Connections {
         function onResumed(): void {
             if (face.canAttempt && !face.active && GlobalConfig.lock.triggerFaceAuthOnWake)
-                face.start();
+                root.startFace();
         }
 
         target: SessionManager
@@ -185,6 +223,9 @@ Scope {
                 face.checkAvailable();
                 fprint.reset();
                 face.reset();
+                root.faceAbortedByUser = false;
+                root.faceAutoRetryPending = false;
+                root.faceAutoRetried = false;
                 root.buffer = "";
                 root.state = Pam.None;
                 root.lockMessage = "";
@@ -192,6 +233,10 @@ Scope {
         }
 
         function onUnlock(): void {
+            faceAbortedByUser = true;
+            faceAutoRetryPending = false;
+            faceAutoRetried = false;
+            faceRetryTimer.stop();
             fprint.abort();
             face.abort();
             passwd.abort();
@@ -274,18 +319,40 @@ Scope {
                 if (!ctx.available)
                     return;
 
-                if (res === PamResult.Success)
+                if (res === PamResult.Success) {
+                    root.faceAbortedByUser = false;
                     return SessionManager.unlockRequested();
+                }
 
                 root.clearTransientState();
 
                 if (res === PamResult.Error) {
+                    if (ctx.config === root.faceAuthProvider) {
+                        // pam_visage returns PAM_IGNORE for no face, no match and
+                        // daemon errors, so treat it as one used face try. Retry
+                        // once automatically; after that stop and wait for the
+                        // user to try again (Enter / click on the face icon).
+                        ctx.tries++;
+                        if (!root.faceAutoRetried && !root.faceAbortedByUser
+                            && ctx.tries < ctx.maxTries && root.lock.secure
+                            && ctx.canAttempt && !root.passwd.active && root.buffer.length === 0) {
+                            root.faceAutoRetried = true;
+                            root.faceAutoRetryPending = true;
+                            ctx.state = Pam.None;
+                            faceRetryTimer.restart();
+                            return;
+                        }
+                        root.faceAutoRetryPending = false;
+                        ctx.state = ctx.tries >= ctx.maxTries ? Pam.MaxTries : Pam.Failed;
+                        ctx.abort();
+                        root.flashMsg();
+                        stateReset.restart();
+                        return;
+                    }
                     ctx.state = Pam.Error;
                     ctx.errorTries++;
-                    // Password errors are retried quickly. Face auth is not:
-                    // visaged counts non-matches and locks the user out after
-                    // 5 in 60 s, so retrying here would lock out real attempts.
-                    if (ctx.errorTries < 5 && ctx.config !== root.faceAuthProvider) {
+                    // Password errors are retried quickly.
+                    if (ctx.errorTries < 5) {
                         abort();
                         errorRetry.restart();
                     }

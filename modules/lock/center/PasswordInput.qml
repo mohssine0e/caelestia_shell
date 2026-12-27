@@ -455,7 +455,7 @@ StyledRect {
                 onClicked: {
                     if (!iconWrapper.faceCanRetry)
                         return;
-                    root.lock.pam.face.start();
+                    root.lock.pam.startFace();
                 }
             }
         }
