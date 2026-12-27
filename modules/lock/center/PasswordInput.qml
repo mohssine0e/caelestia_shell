@@ -155,7 +155,10 @@ StyledRect {
         if (event.modifiers & Qt.MetaModifier) {
             if (event.key === Qt.Key_End) {
                 if (event.modifiers & Qt.ShiftModifier) {
-                    Quickshell.execDetached(["playerctl", "stop"]);
+                    if (Players.active)
+                        Players.stop(Players.active);
+                    else
+                        Quickshell.execDetached(["playerctl", "stop"]);
                 } else {
                     if (Players.active?.canTogglePlaying)
                         Players.active.togglePlaying();
@@ -189,7 +192,10 @@ StyledRect {
             event.accepted = true;
             return;
         } else if (event.key === Qt.Key_MediaStop) {
-            Quickshell.execDetached(["playerctl", "stop"]);
+            if (Players.active)
+                Players.stop(Players.active);
+            else
+                Quickshell.execDetached(["playerctl", "stop"]);
             event.accepted = true;
             return;
         }

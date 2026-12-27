@@ -34,6 +34,17 @@ Singleton {
         return !!player && (player.isPlaying || player.playbackState === MprisPlaybackState.Playing);
     }
 
+    // Stop means "stop and go back to the start". Some players (Aeri/ytm-rs)
+    // map MPRIS Stop to pause and keep the position, and ignore SetPosition
+    // while paused, so rewind while still playing and then stop.
+    function stop(player: MprisPlayer): void {
+        if (!player)
+            return;
+        if (player.positionSupported && (player.canSeek || player.canControl) && player.position > 0)
+            player.position = 0;
+        player.stop();
+    }
+
     // Chat apps expose voice messages and calls as media players. Do not treat them as music.
     function isIgnored(player: MprisPlayer): bool {
         if (!player)
@@ -207,7 +218,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "mediaStop"
         description: "Stop media playback"
-        onPressed: root.active?.stop()
+        onPressed: root.stop(root.active)
     }
 
     InternalIpc.Handler {
@@ -251,7 +262,7 @@ Singleton {
         }
 
         function stop(): void {
-            root.active?.stop();
+            root.stop(root.active);
         }
 
         target: "mpris"
