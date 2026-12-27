@@ -224,6 +224,7 @@ def capture_entry(path: Path) -> dict[str, Any]:
         'created': created,
         'path': str(path),
         'size': len(body),
+        'snippet': re.sub(r'\s+', ' ', body)[:180],
     }
 
 
@@ -323,9 +324,9 @@ def search_lessons(payload: dict[str, Any]) -> dict[str, Any]:
         text = body_of(path.read_text(encoding='utf-8')).strip()
         at = text.casefold().find(needle)
         if at >= 0 and len(results) < limit:
-            results.append({'lesson_id': f'capture:{path.stem}', 'topic': 'Inbox', 'course': 'inbox',
+            results.append({'lesson_id': f'capture:{path.stem}', 'topic': 'Drafts', 'course': 'drafts',
                             'title': capture_entry(path)['title'], 'section': '',
-                            'subconcept': 'Inbox',
+                            'subconcept': 'Drafts',
                             'snippet': text[max(0, at - 60):at + len(query) + 100]})
     return {'success': True, 'query': query, 'results': results, 'total': len(results)}
 
@@ -441,17 +442,65 @@ def parse_patch(text: str) -> tuple[dict[str, str], str]:
     return meta, '\n'.join(lines[index:]) + ('\n' if index < len(lines) else '')
 
 
+def _added_text(diff: str) -> str:
+    lines = [line[1:] for line in diff.splitlines()
+             if line.startswith('+') and not line.startswith('+++')]
+    return '\n'.join(lines).strip('\n')
+
+
+def _pending_preview(meta: dict[str, str], diff: str, kind: str) -> str:
+    added = _added_text(diff)
+    if kind == 'summary':
+        return re.sub(r'^\s*>\s*\*\*Summary:\*\*\s*', '', added).strip()
+    if kind == 'link':
+        return ''
+    if kind == 'append':
+        return added.strip()
+    if kind not in ('tidy', 'merge', 'new'):
+        return added.strip()
+    target_rel = meta.get('target', '')
+    if meta.get('action') == 'new_file':
+        text = '\n'.join(line[1:] for line in diff.splitlines()
+                         if line.startswith('+') and not line.startswith('+++'))
+    else:
+        if target_rel.startswith('inbox/'):
+            target = INBOX / target_rel.split('/', 1)[1]
+        else:
+            target = ROOT / target_rel
+        try:
+            if target.is_file() and inside(target, INBOX if target_rel.startswith('inbox/') else ROOT):
+                text = apply_unified(target.read_text(encoding='utf-8'), diff, target_rel)
+            else:
+                text = added
+        except (ValueError, OSError):
+            text = added
+    return body_of(text).strip()
+
+
 def pending_entry(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding='utf-8')
     meta, diff = parse_patch(text)
+    target = meta.get('target', '')
+    action = meta.get('action', 'edit')
+    kind = meta.get('kind', '')
+    if not kind:
+        if action == 'new_file':
+            kind = 'new'
+        elif target.startswith('inbox/'):
+            kind = 'tidy'
+        else:
+            kind = 'edit'
     return {
         'id': path.stem,
-        'target': meta.get('target', ''),
-        'action': meta.get('action', 'edit'),
+        'target': target,
+        'action': action,
+        'kind': kind,
+        'lesson': meta.get('lesson', ''),
         'title': meta.get('title', ''),
         'course': meta.get('course', ''),
         'capture': meta.get('capture', ''),
         'reason': meta.get('reason', ''),
+        'preview': _pending_preview(meta, diff, kind),
         'diff': diff.strip('\n'),
     }
 
@@ -660,7 +709,7 @@ def _parse_edits(answer: str) -> list[dict[str, Any]]:
     start, end = text.find('{'), text.rfind('}')
     if start < 0 or end < start:
         raise RuntimeError('The AI answer was not valid JSON.')
-    parsed = json.loads(text[start:end + 1])
+    parsed = _loads_json(text[start:end + 1])
     if isinstance(parsed, dict):
         edits = parsed.get('edits', [])
     elif isinstance(parsed, list):
@@ -775,7 +824,8 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
             if new == old:
                 continue
             patch_id = _edit_patch(f'append-{lesson_id}', entry['file'], old, new,
-                                   {**base_meta, 'title': entry['title']})
+                                   {**base_meta, 'kind': 'append', 'lesson': lesson_id,
+                                    'title': entry['title']})
             created.append(patch_id)
         elif action == 'new_lesson':
             course_id = str(edit.get('course_id') or '').strip()
@@ -786,7 +836,7 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
                 continue
             rel, content = _lesson_text(course_id, course_title(ROOT / course_id), title, markdown)
             patch_id = _new_file_patch(f'new-{course_id}-{title}', rel, content,
-                                       {**base_meta, 'title': title, 'course': course_id})
+                                       {**base_meta, 'kind': 'new', 'title': title, 'course': course_id})
             created.append(patch_id)
         elif action == 'new_course':
             course_name = re.sub(r'\s+', ' ', str(edit.get('course') or '')).strip()[:60]
@@ -796,15 +846,30 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
             course_id, display = _course_slug_for(course_name)
             rel, content = _lesson_text(course_id, display, title, markdown)
             patch_id = _new_file_patch(f'new-{course_id}-{title}', rel, content,
-                                       {**base_meta, 'title': title, 'course': course_id})
+                                       {**base_meta, 'kind': 'new', 'title': title, 'course': course_id})
             created.append(patch_id)
-    message = (f'{len(created)} edit(s) ready for review.' if created
+    message = (f'{len(created)} suggestion(s) ready in Drafts and the lessons.' if created
                else 'The AI found nothing useful to change.')
     return {'success': True, 'capture_id': capture_id, 'created': created,
             'message': message, 'pending': pending_list(include_diff=False)}
 
 
 # ── AI helpers ──────────────────────────────────────────────────────────────
+
+INVALID_JSON_ESCAPE = re.compile(r'\\(?!["\\\\/bfnrt]|u[0-9a-fA-F]{4})')
+
+
+def _loads_json(text: str) -> Any:
+    """Parse AI JSON, repairing invalid backslash escapes such as a lone \\u."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        fixed = INVALID_JSON_ESCAPE.sub(r'\\\\', text)
+        try:
+            return json.loads(fixed)
+        except json.JSONDecodeError:
+            return json.loads(fixed, strict=False)
+
 
 def _json_answer(answer: str) -> Any:
     text = answer.strip()
@@ -818,7 +883,7 @@ def _json_answer(answer: str) -> Any:
     end = text.rfind('}' if text[start] == '{' else ']')
     if end < start:
         raise RuntimeError('The AI answer was not valid JSON.')
-    return json.loads(text[start:end + 1])
+    return _loads_json(text[start:end + 1])
 
 
 def _capture_text(capture_id: str, title: str, created: str, body: str) -> str:
@@ -870,9 +935,9 @@ def tidy_capture(payload: dict[str, Any]) -> dict[str, Any]:
         return {'success': True, 'capture_id': capture_id, 'created': [],
                 'message': 'The capture is already clean. No edit needed.'}
     patch_id = _edit_patch(f'tidy-{capture_id}', f'inbox/{capture_id}.md', current, updated,
-                           {'capture': capture_id, 'title': title, 'reason': 'Tidy capture'})
+                           {'kind': 'tidy', 'capture': capture_id, 'title': title, 'reason': 'Tidy note'})
     return {'success': True, 'capture_id': capture_id, 'created': [patch_id],
-            'message': 'AI tidy edit is ready in the Inbox.'}
+            'message': 'AI tidy suggestion is ready in Drafts.'}
 
 
 LINKS_PROMPT = """
@@ -950,50 +1015,80 @@ def add_link(payload: dict[str, Any]) -> dict[str, Any]:
         return {'success': True, 'created': [], 'message': 'That lesson is already linked.'}
     updated = _with_related(text, entry['related'] + [target_id])
     patch_id = _edit_patch(f'link-{entry["id"]}-{target_id}', entry['file'], text, updated,
-                           {'title': entry['title'], 'reason': f'Add related link: {target["subconcept"]}'})
-    return {'success': True, 'created': [patch_id], 'message': 'Link edit is ready in the Inbox.'}
+                           {'kind': 'link', 'lesson': entry['id'], 'title': entry['title'],
+                            'reason': f'Add related link: {target["subconcept"]}'})
+    return {'success': True, 'created': [patch_id],
+            'message': 'Link suggestion is ready below. Press Accept to add it.'}
 
 
-SUMMARY_PROMPT = """
-You write a short summary for one lesson in a private notes app.
-Return only one or two plain sentences (max 40 words).
-No Markdown heading, no quotes, no JSON, no labels. Use the same language as the lesson.
-Do not invent facts.
+INTEGRATE_PROMPT = """
+You integrate missing facts into a Markdown lesson.
+You get the current lesson and a list of Markdown notes (possibly edited by the user).
+Return the full updated lesson body in Markdown, with the notes integrated in the right places.
+Keep the existing structure and wording where possible. Do not add a summary block.
+Return only Markdown, no commentary, no JSON.
 """
 
 
-def _insert_summary(text: str, summary: str) -> str:
-    match = META.match(text)
-    prefix = text[:match.end()] if match else ''
-    body = text[match.end():] if match else text
-    lines = body.splitlines()
-    index = next((i for i, line in enumerate(lines) if line.startswith('# ')), None)
-    block = f'> **Summary:** {summary}'
-    if index is None:
-        lines = [block, ''] + lines
-    else:
-        lines[index + 1:index + 1] = ['', block]
-    return prefix + '\n'.join(lines).strip('\n') + '\n'
+FILL_GAPS_PROMPT = """
+You review one lesson in a private notes app and find gaps or useful additions.
+Return one strict JSON object and no other text:
+{"gaps": ["Markdown block to add"]}
 
+Rules:
+- Suggest 3 to 8 additions. Each item is a Markdown block (paragraphs, bullets, code, diagrams).
+- Cover missing facts, deeper or advanced topics, practical examples, and visuals.
+- If the lesson is already complete, suggest related advanced topics or a follow-up lesson idea.
+- Do not repeat content already in the lesson.
+- A diagram must use a fenced ```diagram block.
+- Use the same language as the lesson.
+- Return {"gaps": []} only if there is truly nothing to add.
+"""
 
-def summarize(payload: dict[str, Any]) -> dict[str, Any]:
+def fill_gaps(payload: dict[str, Any]) -> dict[str, Any]:
     entry, _path, text = find(str(payload.get('id') or payload.get('lesson_id') or ''))
     body = body_of(text)
-    if re.search(r'^\s*>\s*\*\*Summary:\*\*', body, re.M):
-        return {'success': True, 'created': [], 'message': 'This lesson already has a summary.'}
     if not body.strip():
-        return {'success': True, 'created': [], 'message': 'This lesson has no text to summarize.'}
-    answer, _provider = _run_provider(SUMMARY_PROMPT, body.strip()[:7000])
-    summary = _clean_sentence(answer)
-    if not summary:
-        raise RuntimeError('The AI returned an empty summary.')
-    updated = _insert_summary(text, summary)
-    if updated == text:
-        return {'success': True, 'created': [], 'message': 'This lesson already has a summary.'}
-    patch_id = _edit_patch(f'summary-{entry["id"]}', entry['file'], text, updated,
-                           {'title': entry['title'], 'reason': 'Auto summary'})
-    return {'success': True, 'created': [patch_id], 'summary': summary,
-            'message': 'Summary edit is ready in the Inbox.'}
+        return {'success': True, 'gaps': [], 'message': 'This lesson has no text.'}
+    answer, _provider = _run_provider(FILL_GAPS_PROMPT, body.strip()[:12000])
+    data = _json_answer(answer)
+    raw_gaps = data.get('gaps') if isinstance(data, dict) else None
+    gaps = []
+    for item in (raw_gaps or []):
+        cleaned = str(item).strip()
+        if cleaned:
+            gaps.append(cleaned[:4000])
+    gaps = gaps[:8]
+    if not gaps:
+        return {'success': True, 'gaps': [], 'message': 'No gaps found in this lesson.'}
+    return {'success': True, 'gaps': gaps,
+            'message': 'Edit the suggestion, then press Accept to integrate it.'}
+
+
+def integrate_gaps(payload: dict[str, Any]) -> dict[str, Any]:
+    entry, path, current = find(str(payload.get('id') or payload.get('lesson_id') or ''))
+    if payload.get('revision') and payload['revision'] != digest(current):
+        raise ValueError('The lesson changed since you opened it. Reload before saving.')
+    gaps = str(payload.get('gaps') or payload.get('content') or '').strip()
+    if not gaps:
+        raise ValueError('There is nothing to integrate.')
+    body = body_of(current)
+    answer, _provider = _run_provider(
+        INTEGRATE_PROMPT,
+        f'CURRENT LESSON:\n{body.strip()[:12000]}\n\nMISSING FACTS TO INTEGRATE (edited by user):\n{gaps[:8000]}')
+    updated_body = answer.strip()
+    updated_body = META.sub('', updated_body, count=1).strip()
+    if not updated_body:
+        raise RuntimeError('The AI returned an empty lesson.')
+    match = META.match(current)
+    prefix = current[:match.end()] if match else ''
+    new_text = prefix + updated_body
+    if not new_text.endswith('\n'):
+        new_text += '\n'
+    if new_text == current:
+        return {'success': True, 'message': 'No changes needed.', 'revision': digest(current)}
+    atomic_write(path, new_text)
+    return read_response(entry['id'])
 
 
 CARDS_PROMPT = """
@@ -1079,6 +1174,53 @@ def quiz(payload: dict[str, Any]) -> dict[str, Any]:
             'cached': bool(result.get('cached'))}
 
 
+def more_quiz(payload: dict[str, Any]) -> dict[str, Any]:
+    entry, _path, text = find(str(payload.get('id') or payload.get('lesson_id') or ''))
+    cache = STUDY / f'{slug(entry["id"]) or "lesson"}.json'
+    saved: dict[str, Any] = {}
+    if cache.is_file():
+        try:
+            loaded = json.loads(cache.read_text(encoding='utf-8'))
+            if isinstance(loaded, dict):
+                saved = loaded
+        except (OSError, json.JSONDecodeError):
+            saved = {}
+    existing_cards = [card for card in (saved.get('cards') or []) if isinstance(card, dict)]
+    existing_questions = {str(card.get('q') or '').strip() for card in existing_cards}
+    body = body_of(text).strip()
+    if not body:
+        raise ValueError('This lesson has no text for cards.')
+    prompt = (CARDS_PROMPT + '\nDo not repeat any question from the existing list. '
+              'Make 3 to 5 new cards that cover other parts of the lesson.')
+    raw_input = f'{entry["title"]}\n\n{body[:8000]}\n\nExisting questions:\n' + '\n'.join(sorted(existing_questions))
+    answer, _provider = _run_provider(prompt, raw_input)
+    parsed = _json_answer(answer)
+    raw_cards = parsed.get('cards', []) if isinstance(parsed, dict) else parsed if isinstance(parsed, list) else []
+    new_cards = []
+    for card in raw_cards:
+        if not isinstance(card, dict):
+            continue
+        question = re.sub(r'\s+', ' ', str(card.get('q') or card.get('question') or '')).strip()
+        answer_text = str(card.get('a') or card.get('answer') or '').strip()
+        if question and answer_text and question not in existing_questions:
+            new_cards.append({'q': question[:200], 'a': answer_text[:600]})
+            existing_questions.add(question)
+        if len(new_cards) >= 5:
+            break
+    if not new_cards:
+        return {'success': True, 'cards': existing_cards, 'added': 0,
+                'message': 'No new quiz cards found.'}
+    all_cards = existing_cards + new_cards
+    stats = _quiz_stats(saved)
+    record: dict[str, Any] = {'lesson_id': entry['id'], 'title': entry['title'],
+                              'created': now_iso(), 'cards': all_cards}
+    if stats:
+        record['quiz'] = stats
+    atomic_write(cache, json.dumps(record, ensure_ascii=False, indent=2) + '\n')
+    return {'success': True, 'cards': all_cards, 'added': len(new_cards),
+            'stats': stats, 'message': f'Added {len(new_cards)} quiz card(s).'}
+
+
 def quiz_result(payload: dict[str, Any]) -> dict[str, Any]:
     entry, _path, _text = find(str(payload.get('id') or payload.get('lesson_id') or ''))
     results = payload.get('results')
@@ -1117,10 +1259,17 @@ def quiz_result(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 ASK_LESSON_PROMPT = """
-You answer a question about one lesson in a private notes app.
-Use only the lesson text below. If the lesson does not cover the question, say so
-clearly and do not guess. Answer directly and briefly. Markdown is allowed.
-Use the language of the question.
+You answer a question about one topic in a private notes app.
+You get several lessons from that topic. Use only the lesson text below.
+Return one strict JSON object and no other text:
+{"answer": "Direct answer in Markdown", "covered": true, "addition": ""}
+
+Rules:
+- answer: direct answer. Markdown allowed. If the user asks to rewrite the lesson, return the rewritten lesson here. If the user asks to add notes, explain where and how they should be integrated.
+- covered: true if the answer is already covered by the lessons; false if it adds new information.
+- addition: if covered is false, write the notes to add in Markdown. If the user asks to add notes, put those notes here. Otherwise empty string.
+- If the lessons do not cover the question, say so clearly in answer and do not guess.
+- Use the language of the question.
 """
 
 
@@ -1129,17 +1278,48 @@ def ask_lesson(payload: dict[str, Any]) -> dict[str, Any]:
     question = re.sub(r'\s+', ' ', str(payload.get('question') or '')).strip()
     if not question:
         raise ValueError('Write a question first.')
-    body = body_of(text).strip()
-    raw = f'LESSON: {entry["title"]}\n\n{body[:12000]}\n\nQUESTION: {question[:1000]}'
+    topic = str(entry.get('topic') or '').casefold()
+    sources: list[str] = []
+    used = 0
+    lessons_in_topic = [item for item in lessons() if str(item.get('topic') or '').casefold() == topic]
+    for item in lessons_in_topic:
+        try:
+            body = body_of(Path(item['path']).read_text(encoding='utf-8')).strip()
+        except OSError:
+            continue
+        if not body:
+            continue
+        chunk = f'LESSON: {item["title"]}\n\n{body}'
+        remaining = 12000 - used
+        if remaining <= 0:
+            break
+        if len(chunk) > remaining:
+            chunk = chunk[:remaining]
+        sources.append(chunk)
+        used += len(chunk)
+    if not sources:
+        sources = [f'LESSON: {entry["title"]}\n\n{body_of(text).strip()[:12000]}']
+    raw = (f'TOPIC: {entry.get("topic") or entry["title"]}\n\n' + '\n\n---\n\n'.join(sources)
+           + f'\n\nQUESTION: {question[:1000]}')
     answer, _provider = _run_provider(ASK_LESSON_PROMPT, raw)
-    answer = answer.strip()
-    if not answer:
+    data = _json_answer(answer)
+    if isinstance(data, dict) and data.get('answer'):
+        answer_text = str(data.get('answer') or '').strip()
+        covered = bool(data.get('covered', True))
+        addition = str(data.get('addition') or '').strip()
+    else:
+        answer_text = answer.strip()
+        covered = True
+        addition = ''
+    if not answer_text:
         raise RuntimeError('The AI returned an empty answer.')
-    return {'success': True, 'answer': answer, 'lesson_id': entry['id']}
+    return {'success': True, 'answer': answer_text, 'covered': covered,
+            'addition': addition, 'lesson_id': entry['id'],
+            'topic': entry.get('topic') or ''}
 
 
 DUPLICATES_PROMPT = """
-You review the inbox of a private learning notes app.
+You review the drafts of a private learning notes app.
 You get a list of captures (id, title, text). Find groups of captures that
 cover the same topic and could be merged into one note.
 Return one strict JSON object and no other text:
@@ -1235,10 +1415,10 @@ def merge_captures(payload: dict[str, Any]) -> dict[str, Any]:
     if updated.strip() == current.strip() and len(ids) == 2:
         return {'success': True, 'created': [], 'message': 'The captures are already the same. No edit needed.'}
     patch_id = _edit_patch(f'merge-{ids[0]}', f'inbox/{ids[0]}.md', current, updated,
-                           {'capture': ids[0], 'merge': ','.join(ids[1:]), 'title': title,
-                            'reason': f'Merge {len(ids)} captures'})
+                           {'kind': 'merge', 'capture': ids[0], 'merge': ','.join(ids[1:]),
+                            'title': title, 'reason': f'Merge {len(ids)} notes'})
     return {'success': True, 'created': [patch_id],
-            'message': f'Merge of {len(ids)} captures is ready in the Inbox.'}
+            'message': f'Merge suggestion for {len(ids)} notes is ready in Drafts.'}
 
 
 # ── entry point ────────────────────────────────────────────────────────────
@@ -1260,9 +1440,11 @@ ACTIONS = {
     'tidy': tidy_capture,
     'suggest-links': suggest_links,
     'add-link': add_link,
-    'summarize': summarize,
+    'fill-gaps': fill_gaps,
+    'integrate-gaps': integrate_gaps,
     'cards': study_cards,
     'quiz': quiz,
+    'quiz-more': more_quiz,
     'quiz-result': quiz_result,
     'ask-lesson': ask_lesson,
     'duplicates': find_duplicates,

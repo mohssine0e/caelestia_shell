@@ -14,6 +14,8 @@ Rectangle {
     required property var commands
     property string title: ""
     property string description: ""
+    property real zoomLevel: 1.0
+    function zoomPx(base): int { return Math.round(base * root.zoomLevel); }
 
     implicitHeight: content.implicitHeight + 16
     radius: Tokens.rounding.small
@@ -33,14 +35,16 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.title.length > 0
             text: root.title
-            font: Tokens.font.label.small
+            font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: root.zoomPx(12),
+                weight: Tokens.font.label.small.weight })
             color: Colours.palette.m3onSurface
         }
         StyledText {
             Layout.fillWidth: true
             visible: root.description.length > 0
             text: root.description
-            font: Tokens.font.body.small
+            font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: root.zoomPx(13),
+                weight: Tokens.font.body.small.weight })
             color: Colours.palette.m3onSurfaceVariant
             wrapMode: Text.Wrap
         }
@@ -88,7 +92,7 @@ Rectangle {
                             text: commandRow.modelData.cmd || ""
                             font: Qt.font({
                                 family: Tokens.font.mono.small.family,
-                                pointSize: Tokens.font.body.small.pointSize,
+                                pixelSize: root.zoomPx(13),
                                 weight: Font.Normal
                             })
                             color: Colours.palette.m3primary
@@ -102,7 +106,8 @@ Rectangle {
                         Layout.fillWidth: true
                         visible: !!text
                         text: commandRow.modelData.desc || ""
-                        font: Tokens.font.body.small
+                        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: root.zoomPx(13),
+                            weight: Tokens.font.body.small.weight })
                         color: Colours.palette.m3onSurfaceVariant
                         wrapMode: Text.Wrap
                     }
@@ -115,7 +120,7 @@ Rectangle {
                             anchors.centerIn: parent
                             text: commandRow.copied ? "check" : "content_copy"
                             color: Colours.palette.m3onSurfaceVariant
-                            fontStyle: Tokens.font.icon.size(12).build()
+                            fontStyle: Tokens.font.icon.size(root.zoomPx(12)).build()
                         }
                         MouseArea {
                             anchors.fill: parent

@@ -11,11 +11,13 @@ Rectangle {
 
     required property var diagram
     property bool expanded: false
+    property real zoomLevel: 1.0
+    function zoomPx(base): int { return Math.round(base * root.zoomLevel); }
     readonly property color lineColor: Qt.alpha(Colours.palette.m3primary, 0.7)
-    readonly property real nodeHeight: 48
-    readonly property real nodeWidth: Math.max(82, Math.min(168,
-        (width - 32) / Math.max(1, (diagram.layers || []).length) - 16))
-    readonly property real graphHeight: 24 + maxLayerSize() * 76
+    readonly property real nodeHeight: zoomPx(48)
+    readonly property real nodeWidth: Math.max(zoomPx(82), Math.min(zoomPx(168),
+        (width - zoomPx(32)) / Math.max(1, (diagram.layers || []).length) - zoomPx(16)))
+    readonly property real graphHeight: zoomPx(24) + maxLayerSize() * zoomPx(76)
     readonly property var nodeLayout: {
         const currentDiagram = diagram
         const currentWidth = width
@@ -33,16 +35,16 @@ Rectangle {
         const labels = ({})
         for (const node of data.nodes || []) labels[node.id] = String(node.label || node.id)
         const result = []
-        const columnWidth = (availableWidth - 24) / Math.max(1, (data.layers || []).length)
+        const columnWidth = (availableWidth - zoomPx(24)) / Math.max(1, (data.layers || []).length)
         for (let row = 0; row < (data.layers || []).length; row++) {
             const layer = data.layers[row]
             if (!layer || !layer.length) continue
-            const left = 12 + row * columnWidth + (columnWidth - computedNodeWidth) / 2
-            const top = 12 + (maxLayerSize() - layer.length) * 38
+            const left = zoomPx(12) + row * columnWidth + (columnWidth - computedNodeWidth) / 2
+            const top = zoomPx(12) + (maxLayerSize() - layer.length) * zoomPx(38)
             for (let col = 0; col < layer.length; col++) {
                 const id = String(layer[col])
                 if (labels[id]) result.push({ id: id, label: labels[id],
-                    x: left, y: top + col * 76 })
+                    x: left, y: top + col * zoomPx(76) })
             }
         }
         return result
@@ -54,7 +56,7 @@ Rectangle {
     }
 
     width: parent?.width ?? 0
-    implicitHeight: 42 + (expanded ? graphHeight + (caption.visible ? caption.implicitHeight + 14 : 0) : 0)
+    implicitHeight: zoomPx(42) + (expanded ? graphHeight + (caption.visible ? caption.implicitHeight + zoomPx(14) : 0) : 0)
     radius: Tokens.rounding.small
     color: Colours.palette.m3surfaceContainerLow
     border.width: 1
@@ -62,29 +64,29 @@ Rectangle {
 
     RowLayout {
         id: header
-        x: 11
-        y: 7
-        width: root.width - 22
-        height: 28
+        x: zoomPx(11)
+        y: zoomPx(7)
+        width: root.width - zoomPx(22)
+        height: zoomPx(28)
         spacing: 8
 
         MaterialIcon {
             text: "account_tree"
             color: Colours.palette.m3primary
-            fontStyle: Tokens.font.icon.size(16).build()
+            fontStyle: Tokens.font.icon.size(zoomPx(16)).build()
         }
         StyledText {
             Layout.fillWidth: true
             text: root.diagram.title || qsTr("Diagram")
             color: Colours.palette.m3onSurface
-            font: Qt.font({ family: Tokens.font.label.medium.family, pixelSize: 13,
+            font: Qt.font({ family: Tokens.font.label.medium.family, pixelSize: zoomPx(13),
                 weight: Font.DemiBold })
             elide: Text.ElideRight
         }
         MaterialIcon {
             text: root.expanded ? "expand_less" : "expand_more"
             color: Colours.palette.m3onSurfaceVariant
-            fontStyle: Tokens.font.icon.size(16).build()
+            fontStyle: Tokens.font.icon.size(zoomPx(16)).build()
         }
     }
     MouseArea {
@@ -98,9 +100,9 @@ Rectangle {
 
     Item {
         id: graph
-        x: 8
-        y: 40
-        width: root.width - 16
+        x: zoomPx(8)
+        y: zoomPx(40)
+        width: root.width - zoomPx(16)
         height: root.graphHeight
         visible: root.expanded
         clip: true
@@ -113,7 +115,7 @@ Rectangle {
                 ctx.clearRect(0, 0, width, height)
                 ctx.strokeStyle = root.lineColor.toString()
                 ctx.fillStyle = root.lineColor.toString()
-                ctx.lineWidth = 1.5
+                ctx.lineWidth = 1.5 * root.zoomLevel
                 ctx.lineCap = "round"
                 const edges = root.diagram.edges || []
                 for (const edge of edges) {
@@ -174,10 +176,10 @@ Rectangle {
                 border.color: Qt.alpha(Colours.palette.m3primary, 0.55)
                 StyledText {
                     anchors.fill: parent
-                    anchors.margins: 5
+                    anchors.margins: zoomPx(5)
                     text: nodePill.modelData.label
                     color: Colours.palette.m3onSurface
-                    font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 12,
+                    font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: zoomPx(12),
                         weight: Font.Medium })
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -189,13 +191,13 @@ Rectangle {
 
     StyledText {
         id: caption
-        x: 11
-        y: graph.y + graph.height + 1
-        width: root.width - 22
+        x: zoomPx(11)
+        y: graph.y + graph.height + zoomPx(1)
+        width: root.width - zoomPx(22)
         visible: root.expanded && !!root.diagram.caption
         text: root.diagram.caption || ""
         color: Colours.palette.m3onSurfaceVariant
-        font: Tokens.font.body.small
+        font: Qt.font({ family: Tokens.font.body.small.family, pixelSize: zoomPx(12) })
         wrapMode: Text.WordWrap
     }
 }

@@ -193,35 +193,37 @@ Notes and courses are Markdown files only. There is no database.
 
 `~/.local/share/caelestia/notes/` holds:
 - `lessons/<course>/*.md`: courses are folders, lessons are files.
-- `inbox/*.md`: raw captures, one file per note.
-- `.pending/*.patch`: AI edits waiting for accept or dismiss.
+- `inbox/*.md`: draft notes, one file per note.
+- `.pending/*.patch`: AI suggestions waiting for accept or dismiss.
 - `archive/`: trash, backups and organized captures (moved, not deleted).
 
 `Super+Shift+/` opens the Notes window. It has course tabs, lesson tabs, a topic index,
 a reader and a search bar. Press the note button to write or paste Markdown in the
-"New note" editor and save it. The note goes to the inbox. Right after the save, the AI
-runs Tidy: it rewrites the capture as clean Markdown and puts a diff in `.pending/`.
+"New note" editor and save it. The note goes to the Drafts tab. Right after the save,
+the AI runs Tidy and shows a readable suggestion in Drafts.
 Press Record in the editor to speak a note. Press Stop and write to add the speech as text.
 The speech uses the same transcription as voice typing (`scripts/notes_voice.sh`).
-The inbox button lists pending edits and inbox captures. Press Organize on a capture
-to ask the AI where it belongs: it reads the capture and the course/lesson titles, then
-writes up to 3 diffs into `.pending/` (append to a lesson, new lesson, or new course).
-The inbox shows each diff as a text diff. Accept applies it and moves the capture to
-`archive/captures/`; Dismiss deletes the patch and keeps the capture. A patch from an
-older file state is rejected, never forced. Accept saves the old lesson text under
-`archive/backups/` first. Press Find duplicates in the inbox to group captures on the
-same topic. Merge writes one merged note diff for review and archives the other
-captures when you accept it.
+The Drafts tab lists draft notes and their suggestions. Press Organize on a note
+to ask the AI where it belongs: it reads the note and the course/lesson titles, then
+makes up to 3 suggestions (add to a lesson, new lesson, or new course).
+Each suggestion shows its title and the proposed text, with Accept and Dismiss buttons.
+Suggestions for an existing lesson show at the bottom of that lesson. Suggestions for
+new lessons, tidy and merge show in Drafts. Accept applies the edit and moves the draft
+to `archive/captures/`; Dismiss deletes the suggestion and keeps the draft. A suggestion
+from an older file state is rejected, never forced. Accept saves the old lesson text under
+`archive/backups/` first. Press Find duplicates in Drafts to group notes on the
+same topic. Merge makes one merged note suggestion for review and archives the other
+notes when you accept it.
 
 The reader shows the Markdown, has Edit mode on the raw Markdown, and Delete with a confirm
 click (the file moves to `archive/trash/`; there is no restore button). Saving refuses a lesson
 whose revision changed since it was opened, a changed lesson id, or content over 200,000
 characters.
 
-The reader has AI tools, and all edits wait in the inbox for review:
-- **Summary**: after each save, the AI adds a `> **Summary:**` line under the title as a
-  pending diff. The Summary button makes it on demand.
-- **Links**: the AI suggests up to 4 related lessons. Add link adds a `related:` diff.
+The reader has AI tools, and all edits show as readable suggestions for review:
+- **Summary**: after each save, the AI proposes a `> **Summary:**` line under the title.
+  The Summary button makes it on demand. Review it at the bottom of the lesson.
+- **Links**: the AI suggests up to 4 related lessons. Add link proposes a `related:` line.
 - **Cards**: the AI makes 3 to 5 study cards. They are saved in `study/<lesson-id>.json`.
   Click a card to show its answer.
 - **Quiz**: it asks the study cards one by one. Show the answer, then mark it right or
@@ -230,7 +232,7 @@ The reader has AI tools, and all edits wait in the inbox for review:
 - **Ask**: ask a question about the open lesson. The AI answers from this lesson only
   and does not edit the note.
 
-The "Notes" button in the Assistant HUD saves the selected text as one inbox capture.
+The "Notes" button in the Assistant HUD saves the selected text as one draft note.
 
 ## Development
 

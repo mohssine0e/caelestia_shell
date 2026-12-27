@@ -6,7 +6,7 @@ import Quickshell.Io
 import Caelestia
 import qs.services
 
-// Saves a selection from the Assistant HUD as a capture file in the notes inbox.
+// Saves a selection from the Assistant HUD as a draft note file.
 // The notes window and the AI organize flow live in modules/notes/.
 Singleton {
     id: root
@@ -61,7 +61,7 @@ Singleton {
             root._output = "";
             if (exitCode === 0 && result.success && result.capture) {
                 root.assistantSelectionSaved(result.capture, request.client_token || "");
-                Toaster.toast(qsTr("Saved to Notes"), qsTr("Capture saved to the Inbox."), "note_add");
+                Toaster.toast(qsTr("Saved to Notes"), qsTr("Draft saved. Open Drafts to organize it."), "note_add");
             } else {
                 const message = result.error || qsTr("The selection could not be saved.");
                 root.assistantSelectionSaveFailed(message, request.client_token || "");

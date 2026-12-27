@@ -30,12 +30,11 @@ Item {
     property string errorMessage: ""
     property bool editorOpen: false
     property string editorError: ""
-    property bool inboxOpen: false
     property var request: ({})
     property bool reloadQueued: false
     property string tidyCaptureId: ""
     property var duplicateGroups: []
-    property string inboxNotice: ""
+    property string draftsNotice: ""
     property bool recording: false
     property bool transcribing: false
     property string _voiceOutput: ""
@@ -43,13 +42,37 @@ Item {
     property string _voiceStartError: ""
 
     readonly property var topics: {
-        const names = [];
+        const names = ["Drafts"];
         for (const item of root.lessons)
             if (!names.includes(item.topic))
                 names.push(item.topic);
         return names;
     }
     readonly property var topicLessons: root.lessons.filter(item => item.topic === root.selectedTopic)
+    function lessonForPending(item): string {
+        if (item.lesson)
+            return item.lesson;
+        const found = (root.lessons || []).find(lesson => lesson.file === item.target);
+        return found ? found.id : "";
+    }
+    readonly property var draftEdits: (root.pendingEdits || []).filter(item => !root.lessonForPending(item))
+    function pendingLabel(item): string {
+        if (item.kind === "summary")
+            return qsTr("Add summary");
+        if (item.kind === "fill-gaps")
+            return qsTr("Fill gaps") + (item.title ? " · " + item.title : "");
+        if (item.kind === "link")
+            return item.reason || qsTr("Add related link");
+        if (item.kind === "append")
+            return item.title ? qsTr("Add to %1").arg(item.title) : qsTr("Add to a lesson");
+        if (item.kind === "new")
+            return qsTr("New lesson") + (item.title ? " · " + item.title : "");
+        if (item.kind === "tidy")
+            return qsTr("Tidy note") + (item.title ? " · " + item.title : "");
+        if (item.kind === "merge")
+            return qsTr("Merge notes") + (item.title ? " · " + item.title : "");
+        return item.reason || qsTr("Suggestion");
+    }
     readonly property var selectedLesson: root.lessons.find(item => item.id === root.selectedLessonId) || null
     readonly property var visibleTopics: root.topics.filter(topic => {
         const q = root.query.trim().toLowerCase();
@@ -82,7 +105,7 @@ Item {
     function openSearchResult(result): void {
         if (String(result.lesson_id || "").startsWith("capture:")) {
             root.query = "";
-            root.inboxOpen = true;
+            root.selectTopic("Drafts");
             return;
         }
         root.selectTopic(result.topic);
@@ -191,7 +214,7 @@ Item {
         if (indexProcess.running)
             return;
         root.duplicateGroups = [];
-        root.inboxNotice = "";
+        root.draftsNotice = "";
         root.run("duplicates");
     }
 
@@ -272,23 +295,24 @@ Item {
                 root.captures = Array.isArray(result.captures) ? result.captures : [];
                 root.pendingEdits = Array.isArray(result.pending) ? result.pending : [];
                 if (!root.selectedTopic || !root.topics.includes(root.selectedTopic))
-                    root.selectTopic(root.visibleTopics[0] || root.topics[0] || "");
+                    root.selectTopic(root.visibleTopics.find(topic => topic !== "Drafts") || root.topics[0] || "");
                 else if (root.selectedLessonId && !root.selectedLesson)
                     root.selectedLessonId = "";
             } else if (action === "capture") {
                 root.editorOpen = false;
                 root.editorError = "";
                 root.tidyCaptureId = result.capture?.id || "";
+                root.selectTopic("Drafts");
                 root.reloadQueued = true;
             } else if (action === "tidy") {
-                root.inboxNotice = result.message || "";
+                root.draftsNotice = result.message || "";
                 root.reloadQueued = true;
             } else if (action === "duplicates") {
                 root.duplicateGroups = Array.isArray(result.groups) ? result.groups : [];
-                root.inboxNotice = result.message || "";
+                root.draftsNotice = result.message || "";
             } else if (action === "merge") {
                 root.duplicateGroups = [];
-                root.inboxNotice = result.message || "";
+                root.draftsNotice = result.message || "";
                 root.reloadQueued = true;
             } else if (action === "delete-lesson" || action === "delete-topic") {
                 root.pendingDeleteLessonId = "";
@@ -436,9 +460,8 @@ Item {
             }
             root.transcribing = false;
             root.editorOpen = false;
-            root.inboxOpen = false;
             root.duplicateGroups = [];
-            root.inboxNotice = "";
+            root.draftsNotice = "";
             root.run("list");
             root.forceActiveFocus();
         }
@@ -599,33 +622,6 @@ Item {
                     font: Tokens.font.icon.small
                     onClicked: root.openEditor()
                 }
-                Item {
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    IconButton {
-                        anchors.centerIn: parent
-                        icon: "inbox"
-                        type: ButtonBase.Text
-                        font: Tokens.font.icon.small
-                        onClicked: {
-                            root.inboxOpen = true;
-                            root.duplicateGroups = [];
-                            root.inboxNotice = "";
-                            root.run("list");
-                        }
-                    }
-                    Rectangle {
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: Colours.palette.m3primary
-                        visible: root.captures.length > 0 || root.pendingEdits.length > 0
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        anchors.topMargin: 5
-                        anchors.rightMargin: 4
-                    }
-                }
                 Rectangle {
                     id: searchInput
                     Layout.preferredWidth: 150
@@ -655,6 +651,8 @@ Item {
                         selectByMouse: true
                         clip: true
                         onTextEdited: root.query = text
+                        Keys.onReturnPressed: { root.query = ""; event.accepted = true; }
+                        Keys.onEnterPressed: { root.query = ""; event.accepted = true; }
                     }
                     Row {
                         anchors.left: parent.left
@@ -786,17 +784,20 @@ Item {
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
-            visible: !!root.selectedLesson && !root.searching && !root.inboxOpen && !root.editorOpen
+            visible: !!root.selectedLesson && !root.searching && !root.editorOpen
             lessonId: root.selectedLessonId
             targetHeading: root.selectedSection
             filePath: root.selectedLesson?.path || ""
             readOnly: root.selectedLesson?.read_only || false
             deletePending: root.pendingDeleteLessonId === root.selectedLessonId
             deletionEnabled: !indexProcess.running
-            allTopics: root.topics.filter(topic => root.lessons.some(item => item.topic === topic && !item.read_only))
+            allTopics: root.topics.filter(topic => topic !== "Drafts" && root.lessons.some(item => item.topic === topic && !item.read_only))
             allLessons: root.lessons
+            pendingEdits: (root.pendingEdits || []).filter(item => root.lessonForPending(item) === root.selectedLessonId)
             onLessonsChanged: root.run("list")
             onDeleteRequested: root.requestDeleteLesson()
+            onPatchAcceptRequested: patchId => root.acceptPatch(patchId)
+            onPatchDismissRequested: patchId => root.dismissPatch(patchId)
             onRelatedRequested: (relatedId, topic) => {
                 if (topic)
                     root.selectTopic(topic, true);
@@ -811,7 +812,7 @@ Item {
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
             anchors.margins: 8
-            visible: !!root.selectedTopic && !root.selectedLesson && !root.searching && !root.inboxOpen && !root.editorOpen
+            visible: !!root.selectedTopic && root.selectedTopic !== "Drafts" && !root.selectedLesson && !root.searching && !root.editorOpen
             contentWidth: width
             contentHeight: indexColumn.implicitHeight
             clip: true
@@ -967,7 +968,7 @@ Item {
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
             anchors.margins: 8
-            visible: root.searching && !root.inboxOpen && !root.editorOpen
+            visible: root.searching && !root.editorOpen
             contentWidth: width
             contentHeight: resultsColumn.implicitHeight
             clip: true
@@ -1030,8 +1031,8 @@ Item {
 
         StyledText {
             anchors.centerIn: parent
-            visible: !root.selectedTopic && !root.errorMessage && !root.searching && !root.inboxOpen && !root.editorOpen
-            text: Tr.tr("Add a note to your inbox.")
+            visible: !root.selectedTopic && !root.errorMessage && !root.searching && !root.editorOpen
+            text: Tr.tr("Add a note to your drafts.")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
         }
@@ -1047,7 +1048,7 @@ Item {
             wrapMode: Text.WordWrap
         }
 
-        // Capture editor: saves a Markdown note to the inbox.
+        // Capture editor: saves a Markdown note as a draft.
         Rectangle {
             id: manualEditor
             anchors.fill: parent
@@ -1097,7 +1098,7 @@ Item {
                         onClicked: root.closeEditor()
                     }
                     TextButton {
-                        text: indexProcess.running ? qsTr("Saving…") : qsTr("Save to inbox")
+                        text: indexProcess.running ? qsTr("Saving…") : qsTr("Save draft")
                         type: ButtonBase.Tonal
                         font: Tokens.font.label.small
                         horizontalPadding: 8
@@ -1145,7 +1146,7 @@ Item {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: qsTr("The note goes to the Inbox. Organize it there to review and save changes to your lessons.")
+                    text: qsTr("The note goes to Drafts. Open Drafts to organize it or accept the AI tidy suggestion.")
                     color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.label.small
                     wrapMode: Text.WordWrap
@@ -1153,34 +1154,39 @@ Item {
             }
         }
 
-        // Inbox: captures and pending edits for review.
-        Rectangle {
-            id: inboxPanel
-            anchors.fill: parent
-            z: 10
-            visible: root.inboxOpen
-            radius: Tokens.rounding.medium
-            color: Colours.palette.m3surface
-            opacity: root.inboxOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 140 } }
-
+        // Drafts: captures and readable suggestions that are not tied to an existing lesson.
+        Flickable {
+            id: draftsView
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: lessonBar.bottom
+            anchors.bottom: parent.bottom
+            anchors.margins: 8
+            visible: root.selectedTopic === "Drafts" && !root.selectedLesson && !root.searching && !root.editorOpen
+            contentWidth: width
+            contentHeight: draftsColumn.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            StyledScrollBar.vertical: StyledScrollBar {
+                flickable: draftsView
+            }
             ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 10
+                id: draftsColumn
+                width: draftsView.width
                 spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
                     MaterialIcon {
                         Layout.alignment: Qt.AlignVCenter
-                        text: "inbox"
+                        text: "edit_note"
                         color: Colours.palette.m3primary
                         fontStyle: Tokens.font.icon.small
                     }
                     StyledText {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        text: qsTr("Inbox")
+                        text: qsTr("Drafts")
                         color: Colours.palette.m3onSurface
                         font: Tokens.font.title.small
                     }
@@ -1191,285 +1197,243 @@ Item {
                         font: Tokens.font.label.small
                     }
                     TextButton {
-                        text: qsTr("Close")
+                        visible: root.captures.length > 1
+                        text: qsTr("Find duplicates")
                         type: ButtonBase.Text
                         font: Tokens.font.label.small
                         horizontalPadding: 8
                         verticalPadding: 4
                         enabled: !indexProcess.running
-                        onClicked: {
-                            root.inboxOpen = false;
-                            root.duplicateGroups = [];
-                            root.inboxNotice = "";
-                        }
+                        onClicked: root.findDuplicates()
                     }
                 }
-                Flickable {
-                    id: inboxScroll
+                StyledText {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentWidth: width
-                    contentHeight: inboxColumn.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    StyledScrollBar.vertical: StyledScrollBar {
-                        flickable: inboxScroll
-                    }
-                    ColumnLayout {
-                        id: inboxColumn
-                        width: parent.width
-                        spacing: 8
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: root.pendingEdits.length > 0
-                            text: qsTr("Edits to review")
-                            color: Colours.palette.m3onSurfaceVariant
-                            font: Tokens.font.label.small
-                        }
-                        Repeater {
-                            model: root.pendingEdits
-                            delegate: Rectangle {
-                                id: patchCard
-                                required property var modelData
-                                readonly property var diffLines: String(modelData.diff || "").split("\n")
+                    visible: !!root.draftsNotice
+                    text: root.draftsNotice
+                    color: Colours.palette.m3primary
+                    font: Tokens.font.label.small
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: root.draftEdits
+                    delegate: Rectangle {
+                        id: draftEditCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: draftEditColumn.implicitHeight + 16
+                        radius: Tokens.rounding.small
+                        color: Colours.palette.m3surfaceContainerLow
+                        border.width: 1
+                        border.color: Qt.alpha(Colours.palette.m3primary, 0.4)
+                        ColumnLayout {
+                            id: draftEditColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 8
+                            spacing: 6
+                            RowLayout {
                                 Layout.fillWidth: true
-                                implicitHeight: patchColumn.implicitHeight + 16
+                                spacing: 6
+                                MaterialIcon {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: "auto_awesome"
+                                    color: Colours.palette.m3primary
+                                    fontStyle: Tokens.font.icon.size(14).build()
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: root.pendingLabel(draftEditCard.modelData)
+                                    color: Colours.palette.m3primary
+                                    font: Tokens.font.label.medium
+                                    wrapMode: Text.Wrap
+                                }
+                                TextButton {
+                                    text: qsTr("Dismiss")
+                                    type: ButtonBase.Text
+                                    font: Tokens.font.label.small
+                                    horizontalPadding: 7
+                                    verticalPadding: 3
+                                    enabled: !indexProcess.running
+                                    onClicked: root.dismissPatch(draftEditCard.modelData.id)
+                                }
+                                TextButton {
+                                    text: qsTr("Accept")
+                                    type: ButtonBase.Tonal
+                                    font: Tokens.font.label.small
+                                    horizontalPadding: 7
+                                    verticalPadding: 3
+                                    enabled: !indexProcess.running
+                                    onClicked: root.acceptPatch(draftEditCard.modelData.id)
+                                }
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                visible: !!draftEditCard.modelData.preview
+                                implicitHeight: Math.min(180, draftPreview.implicitHeight + 14)
                                 radius: Tokens.rounding.small
-                                color: Colours.palette.m3surfaceContainerLow
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
-                                ColumnLayout {
-                                    id: patchColumn
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 8
-                                    spacing: 5
+                                color: Colours.palette.m3surface
+                                Flickable {
+                                    anchors.fill: parent
+                                    anchors.margins: 7
+                                    contentWidth: width
+                                    contentHeight: draftPreview.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
                                     StyledText {
-                                        Layout.fillWidth: true
-                                        text: (patchCard.modelData.title || patchCard.modelData.target || "")
-                                            + (patchCard.modelData.reason ? " · " + patchCard.modelData.reason : "")
-                                        color: Colours.palette.m3primary
-                                        font: Tokens.font.label.small
+                                        id: draftPreview
+                                        width: parent.width
+                                        text: draftEditCard.modelData.preview
+                                        color: Colours.palette.m3onSurface
+                                        font: Tokens.font.body.medium
                                         wrapMode: Text.Wrap
-                                    }
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: patchDiffColumn.implicitHeight + 8
-                                        radius: Tokens.rounding.small
-                                        color: Colours.palette.m3surface
-                                        Column {
-                                            id: patchDiffColumn
-                                            x: 6
-                                            y: 4
-                                            width: parent.width - 12
-                                            spacing: 1
-                                            Repeater {
-                                                model: patchCard.diffLines
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    width: patchDiffColumn.width
-                                                    implicitHeight: patchLine.implicitHeight + 2
-                                                    color: modelData.startsWith("+") ? Qt.alpha(Colours.palette.m3primary, 0.14)
-                                                        : (modelData.startsWith("-") ? Qt.alpha(Colours.palette.m3error, 0.14) : "transparent")
-                                                    StyledText {
-                                                        id: patchLine
-                                                        x: 3
-                                                        width: parent.width - 6
-                                                        text: modelData.length > 0 ? modelData : " "
-                                                        color: modelData.startsWith("-") ? Colours.palette.m3error : Colours.palette.m3onSurface
-                                                        font: Tokens.font.mono.small
-                                                        wrapMode: Text.Wrap
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Item { Layout.fillWidth: true }
-                                        TextButton {
-                                            text: qsTr("Dismiss")
-                                            type: ButtonBase.Text
-                                            font: Tokens.font.label.small
-                                            horizontalPadding: 7
-                                            verticalPadding: 3
-                                            enabled: !indexProcess.running
-                                            onClicked: root.dismissPatch(patchCard.modelData.id)
-                                        }
-                                        TextButton {
-                                            text: qsTr("Accept")
-                                            type: ButtonBase.Tonal
-                                            font: Tokens.font.label.small
-                                            horizontalPadding: 7
-                                            verticalPadding: 3
-                                            enabled: !indexProcess.running
-                                            onClicked: root.acceptPatch(patchCard.modelData.id)
-                                        }
                                     }
                                 }
                             }
                         }
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: !!root.inboxNotice
-                            text: root.inboxNotice
-                            color: Colours.palette.m3primary
-                            font: Tokens.font.label.small
-                            wrapMode: Text.Wrap
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: root.captures.length > 1
-                            spacing: 8
+                    }
+                }
+                Repeater {
+                    model: root.duplicateGroups
+                    delegate: Rectangle {
+                        id: duplicateCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: duplicateColumn.implicitHeight + 16
+                        radius: Tokens.rounding.small
+                        color: Colours.palette.m3surfaceContainerLow
+                        border.width: 1
+                        border.color: Qt.alpha(Colours.palette.m3primary, 0.5)
+                        ColumnLayout {
+                            id: duplicateColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 8
+                            spacing: 4
                             StyledText {
                                 Layout.fillWidth: true
-                                text: qsTr("Captures")
+                                text: (duplicateCard.modelData.title || qsTr("Merge notes"))
+                                    + (duplicateCard.modelData.reason ? " · " + duplicateCard.modelData.reason : "")
+                                color: Colours.palette.m3primary
+                                font: Tokens.font.label.small
+                                wrapMode: Text.Wrap
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: qsTr("Merge %1 notes into one").arg((duplicateCard.modelData.capture_ids || []).length)
                                 color: Colours.palette.m3onSurfaceVariant
                                 font: Tokens.font.label.small
+                                wrapMode: Text.Wrap
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Item { Layout.fillWidth: true }
+                                TextButton {
+                                    text: qsTr("Merge")
+                                    type: ButtonBase.Tonal
+                                    font: Tokens.font.label.small
+                                    horizontalPadding: 7
+                                    verticalPadding: 3
+                                    enabled: !indexProcess.running
+                                    onClicked: root.mergeCaptures(duplicateCard.modelData.capture_ids || [])
+                                }
+                            }
+                        }
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: root.captures.length > 0
+                    text: qsTr("Notes")
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.small
+                }
+                Repeater {
+                    model: root.captures
+                    delegate: Rectangle {
+                        id: captureCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: captureRow.implicitHeight + 16
+                        radius: Tokens.rounding.small
+                        color: captureHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainerLow
+                        border.width: 1
+                        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        HoverHandler { id: captureHover }
+                        RowLayout {
+                            id: captureRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 8
+                            spacing: 8
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: captureCard.modelData.title || qsTr("Untitled note")
+                                    color: Colours.palette.m3onSurface
+                                    font: Tokens.font.label.medium
+                                    elide: Text.ElideRight
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    visible: !!captureCard.modelData.snippet
+                                    text: captureCard.modelData.snippet
+                                    color: Colours.palette.m3onSurfaceVariant
+                                    font: Tokens.font.body.small
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: String(captureCard.modelData.created || "").replace("T", " ").slice(0, 16)
+                                    color: Colours.palette.m3onSurfaceVariant
+                                    font: Tokens.font.label.small
+                                }
                             }
                             TextButton {
-                                text: qsTr("Find duplicates")
-                                type: ButtonBase.Text
+                                text: qsTr("Organize")
+                                type: ButtonBase.Tonal
                                 font: Tokens.font.label.small
                                 horizontalPadding: 8
                                 verticalPadding: 4
                                 enabled: !indexProcess.running
-                                onClicked: root.findDuplicates()
+                                onClicked: root.organizeCapture(captureCard.modelData.id)
                             }
                         }
-                        Repeater {
-                            model: root.duplicateGroups
-                            delegate: Rectangle {
-                                id: duplicateCard
-                                required property var modelData
-                                Layout.fillWidth: true
-                                implicitHeight: duplicateColumn.implicitHeight + 16
-                                radius: Tokens.rounding.small
-                                color: Colours.palette.m3surfaceContainerLow
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3primary, 0.5)
-                                ColumnLayout {
-                                    id: duplicateColumn
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 8
-                                    spacing: 4
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: (duplicateCard.modelData.title || qsTr("Merge captures"))
-                                            + (duplicateCard.modelData.reason ? " · " + duplicateCard.modelData.reason : "")
-                                        color: Colours.palette.m3primary
-                                        font: Tokens.font.label.small
-                                        wrapMode: Text.Wrap
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: qsTr("Merge %1 captures into one note").arg((duplicateCard.modelData.capture_ids || []).length)
-                                        color: Colours.palette.m3onSurfaceVariant
-                                        font: Tokens.font.label.small
-                                        wrapMode: Text.Wrap
-                                    }
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Item { Layout.fillWidth: true }
-                                        TextButton {
-                                            text: qsTr("Merge")
-                                            type: ButtonBase.Tonal
-                                            font: Tokens.font.label.small
-                                            horizontalPadding: 7
-                                            verticalPadding: 3
-                                            enabled: !indexProcess.running
-                                            onClicked: root.mergeCaptures(duplicateCard.modelData.capture_ids || [])
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: root.captures.length <= 1
-                            text: qsTr("Captures")
-                            color: Colours.palette.m3onSurfaceVariant
-                            font: Tokens.font.label.small
-                        }
-                        Repeater {
-                            model: root.captures
-                            delegate: Rectangle {
-                                id: captureCard
-                                required property var modelData
-                                Layout.fillWidth: true
-                                implicitHeight: captureRow.implicitHeight + 16
-                                radius: Tokens.rounding.small
-                                color: captureHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainerLow
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                                HoverHandler { id: captureHover }
-                                RowLayout {
-                                    id: captureRow
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.margins: 8
-                                    spacing: 8
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            text: captureCard.modelData.title || qsTr("Untitled capture")
-                                            color: Colours.palette.m3onSurface
-                                            font: Tokens.font.label.medium
-                                            elide: Text.ElideRight
-                                        }
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            text: String(captureCard.modelData.created || "").replace("T", " ").slice(0, 16)
-                                            color: Colours.palette.m3onSurfaceVariant
-                                            font: Tokens.font.label.small
-                                        }
-                                    }
-                                    TextButton {
-                                        text: qsTr("Organize")
-                                        type: ButtonBase.Tonal
-                                        font: Tokens.font.label.small
-                                        horizontalPadding: 8
-                                        verticalPadding: 4
-                                        enabled: !indexProcess.running
-                                        onClicked: root.organizeCapture(captureCard.modelData.id)
-                                    }
-                                }
-                            }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 24
-                            visible: root.captures.length === 0 && root.pendingEdits.length === 0
-                            spacing: 4
-                            MaterialIcon {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: "inbox"
-                                color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
-                                fontStyle: Tokens.font.icon.size(26).build()
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: qsTr("Inbox is empty.")
-                                color: Colours.palette.m3onSurface
-                                font: Tokens.font.label.medium
-                            }
-                            StyledText {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: qsTr("Use the note button to add a new note.")
-                                color: Colours.palette.m3onSurfaceVariant
-                                font: Tokens.font.body.small
-                                wrapMode: Text.Wrap
-                            }
-                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 24
+                    visible: root.captures.length === 0 && root.draftEdits.length === 0 && root.duplicateGroups.length === 0
+                    spacing: 4
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "edit_note"
+                        color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
+                        fontStyle: Tokens.font.icon.size(26).build()
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("No drafts.")
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.label.medium
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("Use the note button to add a new note.")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.body.small
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -1480,15 +1444,17 @@ Item {
         if (event.key === Qt.Key_Escape) {
             if (root.editorOpen) {
                 root.closeEditor();
-            } else if (root.inboxOpen) {
-                root.inboxOpen = false;
             } else if (searchText.activeFocus) {
                 root.forceActiveFocus();
+            } else if (lessonView.quizOpen || lessonView.askOpen || lessonView.fillGapsOpen) {
+                lessonView.quizOpen = false;
+                lessonView.askOpen = false;
+                lessonView.fillGapsOpen = false;
             } else {
                 root.closeRequested();
             }
             event.accepted = true;
-        } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !root.editorOpen && !root.inboxOpen) {
+        } else if (event.key === Qt.Key_Slash && !searchText.activeFocus && !root.editorOpen) {
             searchText.forceActiveFocus();
             event.accepted = true;
         }
