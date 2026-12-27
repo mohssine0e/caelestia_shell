@@ -102,11 +102,24 @@ Rectangle {
         required property string actionIcon
         required property string label
         property bool running: false
+        property bool active: false
+        property bool danger: false
+        readonly property color tint: danger ? Colours.palette.m3error
+            : active ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
         signal triggered()
-        implicitWidth: actionRow.implicitWidth
+        implicitWidth: actionRow.implicitWidth + 12
         implicitHeight: 28
-        opacity: enabled ? (actionMouse.containsMouse ? 1 : 0.72) : 0.38
+        opacity: enabled ? 1 : 0.38
         Behavior on opacity { NumberAnimation { duration: 120 } }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Tokens.rounding.small
+            color: action.danger ? Qt.alpha(Colours.palette.m3error, actionMouse.containsMouse ? 0.2 : 0.12)
+                : action.active ? Qt.alpha(Colours.palette.m3primary, 0.14)
+                : actionMouse.containsMouse ? Qt.alpha(Colours.palette.m3onSurface, 0.07) : "transparent"
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
 
         Row {
             id: actionRow
@@ -120,7 +133,7 @@ Rectangle {
                     anchors.centerIn: parent
                     visible: !action.running
                     text: action.actionIcon
-                    color: Colours.palette.m3onSurfaceVariant
+                    color: action.tint
                     fill: 0
                     fontStyle: Tokens.font.icon.size(12).build()
                 }
@@ -134,7 +147,7 @@ Rectangle {
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: action.label
-                color: Colours.palette.m3onSurfaceVariant
+                color: action.tint
                 font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 12,
                     weight: Tokens.font.label.small.weight })
             }
@@ -192,8 +205,32 @@ Rectangle {
         root.selectionAnchorY = anchor.y
     }
 
+    function closePanels(except): void {
+        if (except !== "links") {
+            root.linkSuggestions = [];
+            root.linksBusy = false;
+        }
+        if (except !== "cards")
+            root.cardsOpen = false;
+        if (except !== "ask")
+            root.askOpen = false;
+        if (except !== "quiz")
+            root.quizOpen = false;
+    }
+
+    function toggleLinks(): void {
+        if (root.linkSuggestions.length > 0 || root.linksBusy) {
+            root.linkSuggestions = [];
+            root.linksBusy = false;
+            root.actionNote = "";
+            return;
+        }
+        root.suggestLinks();
+    }
+
     function suggestLinks(): void {
         if (!root.lessonId || root.busy) return;
+        root.closePanels("links");
         root.linkSuggestions = [];
         root.actionNote = "";
         root.linksBusy = true;
@@ -207,6 +244,7 @@ Rectangle {
     }
 
     function openCards(refresh): void {
+        root.closePanels("cards");
         root.cardsOpen = true;
         root.cardRevealed = -1;
         if (root.busy) return;
@@ -220,6 +258,7 @@ Rectangle {
     }
 
     function openAsk(): void {
+        root.closePanels("ask");
         root.askOpen = true;
         Qt.callLater(() => askInput.forceActiveFocus());
     }
@@ -248,6 +287,7 @@ Rectangle {
 
     function openQuiz(): void {
         if (!root.lessonId || root.busy) return;
+        root.closePanels("quiz");
         root.quizOpen = true;
         root.quizBusy = true;
         root.quizCards = [];
@@ -715,8 +755,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 12
+        anchors.margins: 8
+        spacing: 8
 
         StyledText {
             Layout.fillWidth: true
@@ -739,23 +779,42 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             visible: root.linkSuggestions.length > 0
-            implicitHeight: suggestionColumn.implicitHeight + 12
+            implicitHeight: suggestionColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
             border.width: 1
             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+            opacity: root.linkSuggestions.length > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
             ColumnLayout {
                 id: suggestionColumn
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 6
-                spacing: 4
-                StyledText {
+                anchors.margins: 10
+                spacing: 8
+                RowLayout {
                     Layout.fillWidth: true
-                    text: qsTr("Suggested related lessons")
-                    color: Colours.palette.m3primary
-                    font: Tokens.font.label.small
+                    spacing: 6
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "link"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.size(14).build()
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: qsTr("Suggested related lessons")
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.title.small
+                    }
+                    CompactButton {
+                        text: qsTr("Close")
+                        onClicked: {
+                            root.linkSuggestions = [];
+                            root.actionNote = "";
+                        }
+                    }
                 }
                 Repeater {
                     model: root.linkSuggestions
@@ -795,143 +854,21 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            visible: root.cardsOpen
-            implicitHeight: cardsColumn.implicitHeight + 16
-            radius: Tokens.rounding.small
-            color: Colours.palette.m3surfaceContainerLow
-            border.width: 1
-            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
-            ColumnLayout {
-                id: cardsColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 8
-                spacing: 6
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    MaterialIcon {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "style"
-                        color: Colours.palette.m3primary
-                        fontStyle: Tokens.font.icon.size(14).build()
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("Study cards")
-                        color: Colours.palette.m3onSurface
-                        font: Tokens.font.title.small
-                    }
-                    CompactButton {
-                        text: qsTr("Quiz")
-                        enabled: !root.busy && root.studyCards.length > 0
-                        onClicked: root.openQuiz()
-                    }
-                    CompactButton {
-                        text: root.cardsBusy ? qsTr("Making…") : qsTr("New cards")
-                        enabled: !root.busy
-                        onClicked: root.reloadCards()
-                    }
-                    CompactButton {
-                        text: qsTr("Close")
-                        onClicked: root.cardsOpen = false
-                    }
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: root.studyCards.length === 0 && !root.cardsBusy
-                    text: qsTr("No cards yet.")
-                    color: Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                }
-                Flickable {
-                    Layout.fillWidth: true
-                    implicitHeight: Math.min(220, cardsList.implicitHeight)
-                    contentWidth: width
-                    contentHeight: cardsList.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    Column {
-                        id: cardsList
-                        width: parent.width
-                        spacing: 6
-                        Repeater {
-                            model: root.studyCards
-                            delegate: Rectangle {
-                                id: cardItem
-                                required property var modelData
-                                required property int index
-                                width: cardsList.width
-                                implicitHeight: cardCol.implicitHeight + 12
-                                radius: 6
-                                color: Colours.palette.m3surface
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
-                                ColumnLayout {
-                                    id: cardCol
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 6
-                                    spacing: 4
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: cardItem.modelData.q
-                                        color: Colours.palette.m3onSurface
-                                        font: Tokens.font.label.medium
-                                        wrapMode: Text.Wrap
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        visible: root.cardIsWeak(cardItem.modelData.q)
-                                        text: qsTr("Weak card")
-                                        color: Colours.palette.m3error
-                                        font: Tokens.font.label.small
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        visible: root.cardRevealed === cardItem.index
-                                        text: cardItem.modelData.a
-                                        color: Colours.palette.m3onSurfaceVariant
-                                        font: Tokens.font.body.small
-                                        wrapMode: Text.Wrap
-                                    }
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        visible: root.cardRevealed !== cardItem.index
-                                        text: qsTr("Click to show answer")
-                                        color: Colours.palette.m3primary
-                                        font: Tokens.font.label.small
-                                    }
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.cardRevealed = root.cardRevealed === cardItem.index ? -1 : cardItem.index
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
             visible: root.quizOpen
-            implicitHeight: quizColumn.implicitHeight + 16
+            implicitHeight: quizColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
             border.width: 1
             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+            opacity: root.quizOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
             ColumnLayout {
                 id: quizColumn
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 8
-                spacing: 6
+                anchors.margins: 10
+                spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
@@ -1062,18 +999,20 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             visible: root.askOpen
-            implicitHeight: askColumn.implicitHeight + 16
+            implicitHeight: askColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
             border.width: 1
             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+            opacity: root.askOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
             ColumnLayout {
                 id: askColumn
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 8
-                spacing: 6
+                anchors.margins: 10
+                spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
@@ -1210,7 +1149,8 @@ Rectangle {
                 id: blockDelegate
 
                 required property var modelData
-                width: previewList.width
+                width: Math.min(previewList.width, 820)
+                x: Math.max(0, (previewList.width - width) / 2)
                 implicitHeight: {
                     if (modelData.kind === "heading")
                         return headingText.implicitHeight;
@@ -1453,6 +1393,200 @@ Rectangle {
             }
         }
 
+        // Study cards: shown at the bottom, above the toolbar.
+        Rectangle {
+            id: cardsPanel
+            Layout.fillWidth: true
+            visible: root.cardsOpen && !root.editMode
+            implicitHeight: cardsColumn.implicitHeight + 20
+            radius: Tokens.rounding.small
+            color: Colours.palette.m3surfaceContainerLow
+            border.width: 1
+            border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+            opacity: root.cardsOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+
+            ColumnLayout {
+                id: cardsColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "style"
+                        color: Colours.palette.m3primary
+                        fontStyle: Tokens.font.icon.size(14).build()
+                    }
+                    StyledText {
+                        text: qsTr("Study cards")
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.title.small
+                    }
+                    StyledText {
+                        visible: root.studyCards.length > 0
+                        text: qsTr("· %1").arg(root.studyCards.length)
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.label.small
+                    }
+                    Item { Layout.fillWidth: true }
+                    CompactButton {
+                        text: root.cardsBusy ? qsTr("Making…") : qsTr("New cards")
+                        enabled: !root.busy
+                        onClicked: root.reloadCards()
+                    }
+                    CompactButton {
+                        text: qsTr("Close")
+                        onClicked: root.cardsOpen = false
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: root.cardsBusy && root.studyCards.length === 0
+                    text: qsTr("Making study cards…")
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.body.small
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.studyCards.length === 0 && !root.cardsBusy
+                    spacing: 4
+                    MaterialIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "style"
+                        color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
+                        fontStyle: Tokens.font.icon.size(24).build()
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("No cards yet.")
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.label.medium
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("Press New cards to make study cards for this lesson.")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.body.small
+                        wrapMode: Text.Wrap
+                    }
+                }
+                Flickable {
+                    Layout.fillWidth: true
+                    visible: root.studyCards.length > 0
+                    implicitHeight: Math.min(240, cardsList.implicitHeight)
+                    contentWidth: width
+                    contentHeight: cardsList.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: cardsList
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: root.studyCards
+                            delegate: Rectangle {
+                                id: cardItem
+                                required property var modelData
+                                required property int index
+                                readonly property bool revealed: root.cardRevealed === index
+                                width: cardsList.width
+                                implicitHeight: cardRow.implicitHeight + 16
+                                radius: Tokens.rounding.small
+                                color: cardHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surface
+                                border.width: 1
+                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.45)
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                HoverHandler { id: cardHover }
+                                RowLayout {
+                                    id: cardRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 8
+                                    spacing: 8
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignTop
+                                        implicitWidth: 22
+                                        implicitHeight: 22
+                                        radius: 11
+                                        color: Qt.alpha(Colours.palette.m3primary, 0.14)
+                                        StyledText {
+                                            anchors.centerIn: parent
+                                            text: String(cardItem.index + 1)
+                                            color: Colours.palette.m3primary
+                                            font: Tokens.font.label.small
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: cardItem.modelData.q
+                                                color: Colours.palette.m3onSurface
+                                                font: Tokens.font.label.medium
+                                                wrapMode: Text.Wrap
+                                            }
+                                            Rectangle {
+                                                visible: root.cardIsWeak(cardItem.modelData.q)
+                                                implicitWidth: weakLabel.implicitWidth + 10
+                                                implicitHeight: 18
+                                                radius: 9
+                                                color: Qt.alpha(Colours.palette.m3error, 0.14)
+                                                StyledText {
+                                                    id: weakLabel
+                                                    anchors.centerIn: parent
+                                                    text: qsTr("Weak")
+                                                    color: Colours.palette.m3error
+                                                    font: Tokens.font.label.small
+                                                }
+                                            }
+                                        }
+                                        StyledText {
+                                            Layout.fillWidth: true
+                                            visible: cardItem.revealed
+                                            text: cardItem.modelData.a
+                                            color: Colours.palette.m3onSurfaceVariant
+                                            font: Tokens.font.body.small
+                                            wrapMode: Text.Wrap
+                                        }
+                                        StyledText {
+                                            Layout.fillWidth: true
+                                            visible: !cardItem.revealed
+                                            text: qsTr("Show answer")
+                                            color: Colours.palette.m3primary
+                                            font: Tokens.font.label.small
+                                        }
+                                    }
+                                    MaterialIcon {
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: cardItem.revealed ? "expand_less" : "expand_more"
+                                        color: Colours.palette.m3onSurfaceVariant
+                                        fontStyle: Tokens.font.icon.size(16).build()
+                                    }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.cardRevealed = cardItem.revealed ? -1 : cardItem.index
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Rectangle {
             id: lessonToolbar
             Layout.fillWidth: true
@@ -1472,9 +1606,9 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 11
-                anchors.rightMargin: 11
-                spacing: 14
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
                 Item { Layout.fillWidth: true }
                 HeaderAction {
                     actionIcon: "link"
@@ -1482,7 +1616,8 @@ Rectangle {
                     visible: !root.editMode
                     enabled: !root.busy
                     running: root.linksBusy
-                    onTriggered: root.suggestLinks()
+                    active: root.linkSuggestions.length > 0 || root.linksBusy
+                    onTriggered: root.toggleLinks()
                 }
                 HeaderAction {
                     actionIcon: "style"
@@ -1490,7 +1625,8 @@ Rectangle {
                     visible: !root.editMode
                     enabled: !root.busy
                     running: root.cardsBusy
-                    onTriggered: root.openCards(false)
+                    active: root.cardsOpen
+                    onTriggered: root.cardsOpen ? root.cardsOpen = false : root.openCards(false)
                 }
                 HeaderAction {
                     actionIcon: "quiz"
@@ -1498,6 +1634,7 @@ Rectangle {
                     visible: !root.editMode
                     enabled: !root.busy
                     running: root.quizBusy
+                    active: root.quizOpen
                     onTriggered: root.quizOpen ? root.quizOpen = false : root.openQuiz()
                 }
                 HeaderAction {
@@ -1506,6 +1643,7 @@ Rectangle {
                     visible: !root.editMode
                     enabled: !root.busy
                     running: root.askBusy
+                    active: root.askOpen
                     onTriggered: root.askOpen ? root.askOpen = false : root.openAsk()
                 }
                 HeaderAction {
@@ -1539,6 +1677,7 @@ Rectangle {
                     label: root.deletePending ? qsTr("Confirm delete") : qsTr("Delete lesson")
                     visible: !root.readOnly && !root.editMode
                     enabled: root.deletionEnabled && !root.busy && !root.editMode
+                    danger: root.deletePending
                     onTriggered: root.deleteRequested()
                 }
                 Item { Layout.fillWidth: true }

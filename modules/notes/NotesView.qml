@@ -92,6 +92,25 @@ Item {
 
     onQueryChanged: searchDebounce.restart()
 
+    function topicIcon(topic): string {
+        const name = String(topic || "").toLowerCase();
+        if (name.includes("java"))
+            return String.fromCodePoint(0xe738);
+        if (name.includes("spring"))
+            return String.fromCodePoint(0xe8ac);
+        if (name.includes("kubernetes") || name.includes("k8s"))
+            return String.fromCodePoint(0xf10fe);
+        if (name.includes("linux"))
+            return String.fromCodePoint(0xf31a);
+        if (name.includes("github"))
+            return String.fromCodePoint(0xe7e9);
+        if (name.includes("http"))
+            return String.fromCodePoint(0xeb01);
+        if (name.includes("embarqu") || name.includes("embed"))
+            return String.fromCodePoint(0xf061a);
+        return String.fromCodePoint(0xf024b);
+    }
+
     function selectTopic(topic, preserveInput): void {
         root.selectedTopic = topic;
         root.selectedLessonId = "";
@@ -456,7 +475,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: 48
+            height: 44
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
@@ -466,7 +485,7 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: 48
+                height: 44
                 anchors.leftMargin: 10
                 anchors.rightMargin: 8
                 spacing: 8
@@ -491,18 +510,29 @@ Item {
                                 delegate: Rectangle {
                                     id: topicPill
                                     required property var modelData
-                                    implicitWidth: topicLabel.implicitWidth + 18
+                                    implicitWidth: topicPillContent.implicitWidth + 18
                                     implicitHeight: 27
                                     radius: 7
                                     color: root.selectedTopic === modelData ? Colours.palette.m3secondaryContainer : Colours.palette.m3surfaceContainerLow
                                     border.width: 1
                                     border.color: root.selectedTopic === modelData ? Qt.alpha(Colours.palette.m3primary, 0.7) : Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
-                                    StyledText {
-                                        id: topicLabel
+                                    Row {
+                                        id: topicPillContent
                                         anchors.centerIn: parent
-                                        text: topicPill.modelData
-                                        color: root.selectedTopic === topicPill.modelData ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
-                                        font: Tokens.font.label.small
+                                        spacing: 5
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.topicIcon(topicPill.modelData)
+                                            color: root.selectedTopic === topicPill.modelData ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                            font: Qt.font({ family: "JetBrainsMono Nerd Font", pixelSize: 13 })
+                                        }
+                                        StyledText {
+                                            id: topicLabel
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: topicPill.modelData
+                                            color: root.selectedTopic === topicPill.modelData ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                            font: Tokens.font.label.small
+                                        }
                                     }
                                     MouseArea {
                                         anchors.fill: parent
@@ -672,7 +702,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: header.bottom
-            height: 39
+            height: 35
             Flickable {
                 anchors.fill: parent
                 anchors.leftMargin: 10
@@ -780,13 +810,15 @@ Item {
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
-            anchors.margins: 12
+            anchors.margins: 8
             visible: !!root.selectedTopic && !root.selectedLesson && !root.searching && !root.inboxOpen && !root.editorOpen
             contentWidth: width
             contentHeight: indexColumn.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            StyledScrollBar.vertical: StyledScrollBar {
+                flickable: topicIndex
+            }
             Column {
                 id: indexColumn
                 width: topicIndex.width
@@ -823,6 +855,7 @@ Item {
                         font: Tokens.font.label.small
                         horizontalPadding: 6
                         verticalPadding: 3
+                        label.color: root.pendingDeleteTopic === root.selectedTopic ? Colours.palette.m3error : Colours.palette.m3primary
                         onClicked: root.requestDeleteTopic()
                     }
                 }
@@ -844,10 +877,15 @@ Item {
                             width: parent.width
                             spacing: 0
                             Rectangle {
+                                id: branchRow
+                                readonly property bool selected: root.selectedLessonId === lessonBranch.modelData.id
                                 width: parent.width
                                 height: Math.max(32, lessonTitle.implicitHeight + 8)
                                 radius: Tokens.rounding.small
-                                color: "transparent"
+                                color: branchRow.selected ? Qt.alpha(Colours.palette.m3primary, 0.14)
+                                    : branchHover.hovered ? Colours.palette.m3surfaceContainerHigh : "transparent"
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                HoverHandler { id: branchHover }
                                 Rectangle {
                                     x: 13
                                     y: parent.height / 2
@@ -885,10 +923,14 @@ Item {
                                     id: sectionNode
                                     required property var modelData
                                     readonly property int indent: Math.min(2, Math.max(0, modelData.level - 2)) * 14
+                                    readonly property bool selected: root.selectedLessonId === lessonBranch.modelData.id && root.selectedSection === modelData.title
                                     width: branchContent.width
                                     height: Math.max(25, sectionLabel.implicitHeight + 4)
                                     radius: Tokens.rounding.small
-                                    color: "transparent"
+                                    color: sectionNode.selected ? Qt.alpha(Colours.palette.m3primary, 0.12)
+                                        : sectionHover.hovered ? Colours.palette.m3surfaceContainerHigh : "transparent"
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    HoverHandler { id: sectionHover }
                                     Rectangle {
                                         x: 13
                                         y: sectionNode.height / 2
@@ -924,13 +966,15 @@ Item {
             anchors.right: parent.right
             anchors.top: lessonBar.bottom
             anchors.bottom: parent.bottom
-            anchors.margins: 12
+            anchors.margins: 8
             visible: root.searching && !root.inboxOpen && !root.editorOpen
             contentWidth: width
             contentHeight: resultsColumn.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            StyledScrollBar.vertical: StyledScrollBar {
+                flickable: searchResultsView
+            }
             Column {
                 id: resultsColumn
                 width: parent.width
@@ -949,6 +993,7 @@ Item {
                         radius: 7
                         color: resultHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainerLow
                         border.width: 1
+                        Behavior on color { ColorAnimation { duration: 120 } }
                         border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
                         HoverHandler { id: resultHover }
                         MouseArea {
@@ -1010,10 +1055,12 @@ Item {
             visible: root.editorOpen
             radius: Tokens.rounding.medium
             color: Colours.palette.m3surface
+            opacity: root.editorOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
+                anchors.margins: 10
                 spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
@@ -1114,10 +1161,12 @@ Item {
             visible: root.inboxOpen
             radius: Tokens.rounding.medium
             color: Colours.palette.m3surface
+            opacity: root.inboxOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
+                anchors.margins: 10
                 spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
@@ -1156,13 +1205,16 @@ Item {
                     }
                 }
                 Flickable {
+                    id: inboxScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: width
                     contentHeight: inboxColumn.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {}
+                    StyledScrollBar.vertical: StyledScrollBar {
+                        flickable: inboxScroll
+                    }
                     ColumnLayout {
                         id: inboxColumn
                         width: parent.width
@@ -1350,9 +1402,11 @@ Item {
                                 Layout.fillWidth: true
                                 implicitHeight: captureRow.implicitHeight + 16
                                 radius: Tokens.rounding.small
-                                color: Colours.palette.m3surfaceContainerLow
+                                color: captureHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surfaceContainerLow
                                 border.width: 1
                                 border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.65)
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                HoverHandler { id: captureHover }
                                 RowLayout {
                                     id: captureRow
                                     anchors.left: parent.left
@@ -1389,12 +1443,32 @@ Item {
                                 }
                             }
                         }
-                        StyledText {
+                        ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.topMargin: 24
                             visible: root.captures.length === 0 && root.pendingEdits.length === 0
-                            text: qsTr("Inbox is empty.")
-                            color: Colours.palette.m3onSurfaceVariant
-                            font: Tokens.font.body.small
+                            spacing: 4
+                            MaterialIcon {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "inbox"
+                                color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
+                                fontStyle: Tokens.font.icon.size(26).build()
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("Inbox is empty.")
+                                color: Colours.palette.m3onSurface
+                                font: Tokens.font.label.medium
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("Use the note button to add a new note.")
+                                color: Colours.palette.m3onSurfaceVariant
+                                font: Tokens.font.body.small
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
                 }
