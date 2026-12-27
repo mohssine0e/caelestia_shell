@@ -39,6 +39,12 @@ CustomMouseArea {
     property string mutationError: ""
     onIsAddingEventChanged: root.screenState.dashboardNeedsFocus = root.isAddingEvent
 
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.selectedDateKey !== "" || root.isAddingEvent
+        onActivated: root.dismissModal()
+    }
+
     readonly property string todayKey: dateToKey(Time.date)
     readonly property string effectiveDateKey: selectedDateKey !== "" ? selectedDateKey : todayKey
 
@@ -221,6 +227,11 @@ CustomMouseArea {
         root.mutationError = "";
     }
 
+    function dismissModal(): void {
+        root.selectedDateKey = "";
+        root.closeEventForm();
+    }
+
     function startEventMutation(action: string, payload: var): void {
         if (eventMutation.running)
             return;
@@ -297,8 +308,22 @@ CustomMouseArea {
     Process {
         id: syncProc
 
-        command: ["python3", Paths.home + "/.config/caelestia/scripts/sync-gcal.py", "--notify"]
-        onExited: gcalStorage.reload()
+        stdout: StdioCollector { id: syncOut }
+        stderr: StdioCollector { id: syncErr }
+        command: ["python3", Paths.home + "/.config/caelestia/scripts/sync-gcal.py"]
+        onExited: code => {
+            gcalStorage.reload();
+            const err = String(syncErr.text || "").trim();
+            const out = String(syncOut.text || "").trim();
+            if (code !== 0 || err.length > 0) {
+                const msg = err.split("\n")[0] || Tr.tr("Calendar sync failed");
+                Toaster.toast(Tr.tr("Calendar sync failed"), msg, "error");
+            } else if (out.length === 0) {
+                Toaster.toast(Tr.tr("Calendar not configured"), Tr.tr("Add your iCal URL in %1").arg(Paths.shortenHome(Paths.config + "/calendar_url.txt")), "warning");
+            } else {
+                Toaster.toast(Tr.tr("Calendar synced"), out, "event_available");
+            }
+        }
     }
 
     Process {
@@ -1044,7 +1069,7 @@ CustomMouseArea {
                             font: Tokens.font.body.small
                             enabled: !eventMutation.running
                             onAccepted: root.commitAddEvent(eventTitleInput.text, text)
-                            Keys.onEscapePressed: root.closeEventForm()
+                            Keys.onEscapePressed: root.dismissModal()
                         }
 
                         Item { Layout.fillWidth: true }
@@ -1077,7 +1102,7 @@ CustomMouseArea {
                             font: Tokens.font.body.small
                             enabled: !eventMutation.running
                             onAccepted: root.commitAddEvent(text, eventTimeInput.text)
-                            Keys.onEscapePressed: root.closeEventForm()
+                            Keys.onEscapePressed: root.dismissModal()
                         }
 
                         CircularIndicator {

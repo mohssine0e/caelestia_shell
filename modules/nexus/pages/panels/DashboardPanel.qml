@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.modules.nexus.common
 
 PageBase {
@@ -65,10 +66,16 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: Tr.tr("Performance")
             checked: Config.dashboard.showPerformance
             onToggled: GlobalConfig.dashboard.showPerformance = checked
+        }
+
+        ToggleRow {
+            last: true
+            text: Tr.tr("Prayer")
+            checked: PrayerTimes.enabled
+            onToggled: PrayerTimes.setSetting("enabled", checked)
         }
 
         // Performance widgets
