@@ -97,7 +97,7 @@ def _parse_response(raw, expected):
 
 
 def translate_lines(lines, language, language_label=""):
-    import notes_backend
+    from ai_provider import run_provider
 
     clean = _clean_input(lines)
     result = [""] * len(clean)
@@ -107,7 +107,7 @@ def translate_lines(lines, language, language_label=""):
     provider_used = ""
     for batch in _batches(clean):
         payload = {"target_language": target, "lines": [text for _, text in batch]}
-        raw, provider = notes_backend._run_provider(SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
+        raw, provider = run_provider(SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
         translated = _parse_response(raw, len(batch))
         for (index, _), text in zip(batch, translated):
             result[index] = text

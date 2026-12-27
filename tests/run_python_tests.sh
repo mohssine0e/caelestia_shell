@@ -2,7 +2,7 @@
 # Runs the Python tests in tests/ with unittest discovery.
 #
 # The tests import repo modules as `scripts.*` (for example
-# `from scripts import notes_backend`), so the repository root has to be on
+# `from scripts import notes_files`), so the repository root has to be on
 # sys.path. Running discovery from tests/ alone fails with
 # ModuleNotFoundError: No module named 'scripts'.
 set -euo pipefail

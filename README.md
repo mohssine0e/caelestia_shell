@@ -189,28 +189,48 @@ phase. Timer state is not persisted across a shell restart.
 
 ## Notes
 
-There are two kinds of notes: captures (from the Assistant) and Markdown lessons.
+Notes and courses are Markdown files only. There is no database.
 
-Selections saved from the Assistant HUD are stored in a local SQLite database at
-`~/.local/share/caelestia/notes/notes.sqlite3`; notes that look like they contain secrets
-are kept local and never sent to the AI.
+`~/.local/share/caelestia/notes/` holds:
+- `lessons/<course>/*.md`: courses are folders, lessons are files.
+- `inbox/*.md`: raw captures, one file per note.
+- `.pending/*.patch`: AI edits waiting for accept or dismiss.
+- `archive/`: trash, backups and organized captures (moved, not deleted).
 
-`Super+Shift+/` opens the Notes window: topic pills, lesson pills, a heading index and a
-search field over topic, title and subconcept. The note button in the header saves pasted
-text as a new note; it sets the topic and title from the text, and Ask AI or Fill gaps can
-add more later. Markdown lessons live under `~/.local/share/caelestia/notes/lessons` (and
-`.../markdown`), and the window renders prose, bullets, fenced code with copy, `diagram`
-blocks and `toolcard` blocks. The newest captures are also written to a read-only
-`Captures/Inbox` lesson. The capture database itself is not shown anywhere else.
+`Super+Shift+/` opens the Notes window. It has course tabs, lesson tabs, a topic index,
+a reader and a search bar. Press the note button to write or paste Markdown in the
+"New note" editor and save it. The note goes to the inbox. Right after the save, the AI
+runs Tidy: it rewrites the capture as clean Markdown and puts a diff in `.pending/`.
+Press Record in the editor to speak a note. Press Stop and write to add the speech as text.
+The speech uses the same transcription as voice typing (`scripts/notes_voice.sh`).
+The inbox button lists pending edits and inbox captures. Press Organize on a capture
+to ask the AI where it belongs: it reads the capture and the course/lesson titles, then
+writes up to 3 diffs into `.pending/` (append to a lesson, new lesson, or new course).
+The inbox shows each diff as a text diff. Accept applies it and moves the capture to
+`archive/captures/`; Dismiss deletes the patch and keeps the capture. A patch from an
+older file state is rejected, never forced. Accept saves the old lesson text under
+`archive/backups/` first. Press Find duplicates in the inbox to group captures on the
+same topic. Merge writes one merged note diff for review and archives the other
+captures when you accept it.
 
-Ask AI and Fill gaps draft edits as proposals: each add, replace or remove is shown as a
-Before/After card that you accept or dismiss, with Accept all and Undo of the last accepted
-batch. Nothing is written until accepted; before an accepted AI edit changes a lesson, a
-dated copy is saved under `~/.local/share/caelestia/notes/lesson_backups/<date>`. Acceptance fails if the lesson changed on
-disk since it was opened. Manual edit mode likewise refuses to save if the revision hash
-moved, the frontmatter id changed, or the content exceeds 200,000 characters. A typed topic
-generates a 2–20 lesson Markdown course. Delete moves a lesson or topic to
-`lesson_trash/<uuid>` after a two-click confirm; there is no restore action.
+The reader shows the Markdown, has Edit mode on the raw Markdown, and Delete with a confirm
+click (the file moves to `archive/trash/`; there is no restore button). Saving refuses a lesson
+whose revision changed since it was opened, a changed lesson id, or content over 200,000
+characters.
+
+The reader has AI tools, and all edits wait in the inbox for review:
+- **Summary**: after each save, the AI adds a `> **Summary:**` line under the title as a
+  pending diff. The Summary button makes it on demand.
+- **Links**: the AI suggests up to 4 related lessons. Add link adds a `related:` diff.
+- **Cards**: the AI makes 3 to 5 study cards. They are saved in `study/<lesson-id>.json`.
+  Click a card to show its answer.
+- **Quiz**: it asks the study cards one by one. Show the answer, then mark it right or
+  wrong. The score is saved in `study/<lesson-id>.json`. Cards with more wrong answers
+  than right answers move to the front, and the card list marks them as weak cards.
+- **Ask**: ask a question about the open lesson. The AI answers from this lesson only
+  and does not edit the note.
+
+The "Notes" button in the Assistant HUD saves the selected text as one inbox capture.
 
 ## Development
 
