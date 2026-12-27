@@ -57,14 +57,13 @@ StyledWindow {
         screenState.launcher = false;
         screenState.session = false;
         screenState.dashboard = false;
-        screenState.tasks = false;
         panels.popouts.close();
     }
 
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.tasks || screenState.dashboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : regions
 
@@ -111,7 +110,7 @@ StyledWindow {
         active: {
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled) || (s.tasks && (conf.tasks?.enabled ?? true)))
+            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
                 return true;
             if (s.dashboard && conf.dashboard.enabled && (!conf.dashboard.showOnHover || interactions.dashboardShortcutActive || s.dashboardNeedsFocus))
                 return true;
@@ -126,7 +125,6 @@ StyledWindow {
             root.screenState.sidebar = false;
             root.screenState.dashboard = false;
             root.screenState.dashboardNeedsFocus = false;
-            root.screenState.tasks = false;
             panels.popouts.hasCurrent = false;
             bar.closeTray();
         }
@@ -203,9 +201,6 @@ StyledWindow {
             }
             sidebar.transform: Matrix4x4 {
                 matrix: blobs.sidebar.deformMatrix
-            }
-            tasks.transform: Matrix4x4 {
-                matrix: blobs.tasks.deformMatrix
             }
             osd.transform: Matrix4x4 {
                 matrix: blobs.osd.deformMatrix

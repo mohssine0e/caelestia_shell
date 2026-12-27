@@ -11,7 +11,6 @@ PersistentProperties {
     property bool dashboard
     property bool utilities
     property bool sidebar
-    property bool tasks
     property bool timer
     property bool assistant
     property bool notes
@@ -23,6 +22,7 @@ PersistentProperties {
 
     // Dashboard state
     property int dashboardTab
+    property string dashboardRequestedTab: ""
     property date dashboardDate: new Date()
     property bool dashboardNeedsFocus: false
     property bool lyricsOverlayEnabled: true

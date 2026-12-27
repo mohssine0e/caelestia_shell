@@ -9,6 +9,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.filedialog
 import qs.services
+import qs.modules.tasks as TaskViews
 
 Item {
     id: root
@@ -19,24 +20,35 @@ Item {
     readonly property var dashboardTabs: {
         const allTabs = [
             {
+                key: "dashboard",
                 component: dashComponent,
                 iconName: "dashboard",
                 text: Tr.tr("Dashboard"),
                 enabled: Config.dashboard.showDashboard
             },
             {
+                key: "tasks",
+                component: tasksComponent,
+                iconName: "task_alt",
+                text: Tr.tr("Tasks"),
+                enabled: true
+            },
+            {
+                key: "media",
                 component: mediaComponent,
                 iconName: "queue_music",
                 text: Tr.tr("Media"),
                 enabled: Config.dashboard.showMedia
             },
             {
+                key: "performance",
                 component: performanceComponent,
                 iconName: "speed",
                 text: Tr.tr("Performance"),
                 enabled: Config.dashboard.showPerformance
             },
             {
+                key: "prayer",
                 component: prayerComponent,
                 iconName: "mosque",
                 text: Tr.tr("Prayer"),
@@ -44,6 +56,34 @@ Item {
             },
         ];
         return allTabs.filter(tab => tab.enabled);
+    }
+
+    function tabIndex(key: string): int {
+        for (let i = 0; i < dashboardTabs.length; i++) {
+            if (dashboardTabs[i].key === key)
+                return i;
+        }
+        return -1;
+    }
+
+    Connections {
+        target: root.screenState
+        function onDashboardRequestedTabChanged(): void {
+            const key = root.screenState.dashboardRequestedTab;
+            if (!key)
+                return;
+            root.screenState.dashboardRequestedTab = "";
+            const idx = root.tabIndex(key);
+            if (idx < 0)
+                return;
+            const currentKey = root.dashboardTabs[root.screenState.dashboardTab]?.key ?? "";
+            if (root.screenState.dashboard && currentKey === key) {
+                root.screenState.dashboard = false;
+                return;
+            }
+            root.screenState.dashboardTab = idx;
+            root.screenState.dashboard = true;
+        }
     }
 
     readonly property real nonAnimWidth: dashboardTabs.length > 0 ? view.implicitWidth + viewWrapper.anchors.margins * 2 : 0
@@ -185,6 +225,15 @@ Item {
                 id: prayerComponent
 
                 PrayerTab {}
+            }
+
+            Component {
+                id: tasksComponent
+
+                TaskViews.Tasks {
+                    active: root.screenState.dashboard && root.screenState.dashboardTab === root.tabIndex("tasks")
+                    onCloseRequested: root.screenState.dashboard = false
+                }
             }
 
             Behavior on contentX {

@@ -12,7 +12,7 @@ import qs.services
 
 FocusScope {
     id: root
-    focus: true
+    focus: active
     width: 1040
     height: 720
     implicitWidth: 1040
@@ -69,13 +69,18 @@ FocusScope {
         }
     }
 
-    Component.onCompleted: {
-        Qt.callLater(() => {
-            if (root.activePage === "tasks")
-                taskList.forceActiveFocus()
-            else if (root.activePage === "daily")
-                dailyHabitsList.forceActiveFocus()
-        })
+    // When embedded as a dashboard tab, only take keyboard focus while the tab
+    // is actually the active one, so switching tabs does not steal keys.
+    onActiveChanged: {
+        root._syncActive()
+        if (active) {
+            Qt.callLater(() => {
+                if (root.activePage === "tasks")
+                    taskList.forceActiveFocus()
+                else if (root.activePage === "daily")
+                    dailyHabitsList.forceActiveFocus()
+            })
+        }
     }
 
     property string activePage: "tasks"
@@ -102,9 +107,8 @@ FocusScope {
         timeUntilReset = { hours: hours, mins: mins }
     }
 
-    // Only tick while the popout is open (it stays loaded but hidden
-    // between opens, and the reset countdown is not needed then).
-    onActiveChanged: {
+    // Only tick while the tab/popout is open.
+    function _syncActive(): void {
         if (active) {
             root.updateTimeLeft()
             timeTrackerTimer.restart()

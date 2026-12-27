@@ -23,7 +23,6 @@ Item {
     readonly property alias launcher: launcherBg
     readonly property alias session: sessionBg
     readonly property alias sidebar: sidebarBg
-    readonly property alias tasks: tasksBg
     readonly property alias osd: osdBg
     readonly property alias notifications: notifsBg
     readonly property alias utilities: utilsBg
@@ -81,13 +80,6 @@ Item {
         implicitHeight: panel.height * (1 / rawDeformMatrix.m22) + 2
         exclude: []
         bottomLeftRadius: Math.max(0, Math.min(1, root.panels.sidebar.offsetScale / 0.3)) * radius
-    }
-
-    PanelBg {
-        id: tasksBg
-
-        panel: root.panels.tasks
-        deformAmount: 0.1
     }
 
     PanelBg {
