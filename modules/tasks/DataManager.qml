@@ -15,7 +15,6 @@ data model used: for both tasks and habits // to keep for reference
     "type": "avoid",            //string : "build" | "avoid"
 
     minutes: int,              // estimated time in minutes, 0 = unset
-    priority: int,             1,2,3
 
     streak: int,
     bestStreak: int,
@@ -62,6 +61,7 @@ data model used: for both tasks and habits // to keep for reference
     signal taskToggled(string taskId, bool newState)
     signal taskRenamed(string taskId, string oldTitle, string newTitle)
     signal taskPinned(string taskId, bool pinned)
+    signal taskMoved(string taskId, int fromIndex, int toIndex)
 
     signal subtaskAdded(string taskId, string subtaskId)
     signal subtaskToggled(string taskId, string subtaskId, bool newState)
@@ -420,6 +420,9 @@ data model used: for both tasks and habits // to keep for reference
         }
         if (typeof t.link !== "string") { t.link = ""; mutated = true; }
         if (typeof t.category !== "string") { t.category = ""; mutated = true; }
+        // priority was never surfaced in the UI; priority work lives in the
+        // Daily Focus card instead. Drop the stale field on load.
+        if (t.priority !== undefined) { t.priority = undefined; mutated = true; }
         return mutated;
     }
 
@@ -506,7 +509,6 @@ data model used: for both tasks and habits // to keep for reference
             type: habitType,
             minutes: 0,
             icon: icon || null,
-            priority: null,
             pinned: false,
             createdAt: Date.now(),
             subtasks: [],
@@ -605,6 +607,17 @@ data model used: for both tasks and habits // to keep for reference
         }
         tasks = newTasks;
         taskDeleted(taskId);
+    }
+
+    function moveTask(fromIndex, toIndex) {
+        if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0
+                || fromIndex >= tasks.length || toIndex >= tasks.length)
+            return;
+        var newTasks = tasks.slice();
+        var item = newTasks.splice(fromIndex, 1)[0];
+        newTasks.splice(toIndex, 0, item);
+        tasks = newTasks;
+        taskMoved(item.todoId, fromIndex, toIndex);
     }
 
     function togglePin(i) {

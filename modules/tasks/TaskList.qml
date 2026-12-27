@@ -8,6 +8,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Components
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.containers
@@ -24,9 +25,12 @@ FocusScope {
     property string searchQuery: ""
     property string categoryFilter: "all"
 
-    readonly property string dataPath: Paths.home + "/" + list.dataType + ".json"
+    readonly property string dataPath: `${Paths.data}/tasks/${list.dataType}.json`
+    readonly property string legacyPath: `${Paths.home}/${list.dataType}.json`
+    property bool pathReady: false
+    property string _lastLoadedText: ""
     
-    readonly property string emptyStateText: list.dataType === "habits" ? qsTr("No habits yet") : qsTr("No tasks yet")
+    readonly property string emptyStateText: list.dataType === "habits" ? Tr.tr("No habits yet") : Tr.tr("No tasks yet")
     
     readonly property real listMinHeight: 440
     readonly property real listMaxHeight: 640
@@ -134,7 +138,7 @@ FocusScope {
     // whenever the task array is reassigned (add/rename/toggle), so a newly
     // created category appears immediately and a renamed-away one drops out.
     readonly property var categoryOptions: {
-        var opts = [{ text: qsTr("All"), value: "all" }]
+        var opts = [{ text: Tr.tr("All"), value: "all" }]
         var seen = {}
         for (var i = 0; i < list.tasks.length; i++) {
             var c = (list.tasks[i].category || "").trim()
@@ -203,6 +207,22 @@ FocusScope {
             list.updateFilteredModel()
             list.rebuildNavCounts()
             list.requestSave()
+        }
+
+        onTaskMoved: (taskId, fromIndex, toIndex) => {
+            list.tasks = dataManager.tasks
+            list.updateMaps()
+            list.updateFilteredModel()
+            list.rebuildNavCounts()
+            list.requestSave()
+            // Keep the cursor on the moved task at its new list position.
+            for (var i = 0; i < filteredModel.count; i++) {
+                if (filteredModel.get(i).todoId === taskId) {
+                    navController.selectTask(i)
+                    list.keepSelectedVisible(scroller.itemAtIndex(i))
+                    break
+                }
+            }
         }
 
         onTaskRenamed: (taskId, oldTitle, newTitle) => {
@@ -761,8 +781,73 @@ FocusScope {
             return
         }
 
+        // Alt+Up / Alt+Down: move the selected task up or down in the list.
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (event.modifiers & Qt.AltModifier)) {
+            const li = navController.selectedIndex;
+            const ti = list.dataTaskIndex(li);
+            const dir = event.key === Qt.Key_Up ? -1 : 1;
+            const target = li + dir;
+            if (ti >= 0 && target >= 0 && target < filteredModel.count) {
+                const targetData = list.dataTaskIndex(target);
+                if (targetData >= 0)
+                    dataManager.moveTask(ti, targetData);
+            }
+            event.accepted = true;
+            return;
+        }
+
         if (navController.handleKey(event.key, event.modifiers))
             event.accepted = true
+    }
+
+    // ── Drag reorder ──
+    property string reorderTaskId: ""
+    property int reorderFromIndex: -1
+    property int reorderTargetIndex: -1
+
+    function beginReorder(taskId, sceneY) {
+        var from = -1;
+        for (var i = 0; i < filteredModel.count; i++) {
+            if (filteredModel.get(i).todoId === taskId) {
+                from = i;
+                break;
+            }
+        }
+        list.reorderTaskId = taskId;
+        list.reorderFromIndex = from;
+        list.reorderTargetIndex = from;
+        list.updateReorder(sceneY);
+    }
+
+    function updateReorder(sceneY) {
+        if (list.reorderFromIndex < 0)
+            return;
+        var y = scroller.mapFromItem(null, 0, sceneY).y;
+        var target = 0;
+        for (var i = 0; i < filteredModel.count; i++) {
+            var item = scroller.itemAtIndex(i);
+            if (!item)
+                continue;
+            var top = item.mapToItem(scroller, 0, 0).y;
+            if (y >= top)
+                target = i;
+            else
+                break;
+        }
+        list.reorderTargetIndex = target;
+    }
+
+    function endReorder() {
+        if (list.reorderFromIndex >= 0 && list.reorderTargetIndex >= 0
+                && list.reorderTargetIndex !== list.reorderFromIndex) {
+            var fromData = list.dataTaskIndex(list.reorderFromIndex);
+            var toData = list.dataTaskIndex(list.reorderTargetIndex);
+            if (fromData >= 0 && toData >= 0)
+                dataManager.moveTask(fromData, toData);
+        }
+        list.reorderTaskId = "";
+        list.reorderFromIndex = -1;
+        list.reorderTargetIndex = -1;
     }
 
     // ── Persistence (load/save) ──
@@ -770,16 +855,35 @@ FocusScope {
         id: storageRecovery
         storePath: list.dataPath
         onBackedUp: {
-            Toaster.toast(qsTr("Tasks file was unreadable"), qsTr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
+            Toaster.toast(Tr.tr("Tasks file was unreadable"), Tr.tr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
             list.save()
         }
-        onBackupFailed: Toaster.toast(qsTr("Tasks file is unreadable"), qsTr("Could not back it up. Changes are paused."), "error")
+        onBackupFailed: Toaster.toast(Tr.tr("Tasks file is unreadable"), Tr.tr("Could not back it up. Changes are paused."), "error")
     }
+
+    Process {
+        id: migrateProc
+        command: ["python3", Quickshell.shellPath("scripts/tasks_migrate.py"), list.dataPath, list.legacyPath]
+        onExited: code => {
+            if (code !== 0) console.warn("[Tasks] migrate failed:", code)
+            list.pathReady = true
+        }
+    }
+
+    Component.onCompleted: migrateProc.running = true
 
     FileView {
         id: storage
-        path: list.dataPath
+        path: list.pathReady ? list.dataPath : ""
+        watchChanges: true
+        onFileChanged: {
+            if (list.editingTaskId === "" && list.editingSubId === "" && !saveTimer.running)
+                storage.reload()
+        }
         onLoaded: {
+            if (text() === list._lastLoadedText && list.tasksLoaded)
+                return;
+            list._lastLoadedText = text();
             try {
                 var raw = JSON.parse(text());
                 var parsed = Array.isArray(raw) ? raw : (raw.habits || []);
@@ -820,13 +924,9 @@ FocusScope {
 
     function save() {
         if (!storageRecovery.writesAllowed) return;
-        // // Compact JSON (no pretty) → ~30% smaller & faster, less main-thread block (P-A4)
-        // storage.setText(JSON.stringify(list.tasks));
-
-
-
-        storage.setText(JSON.stringify(list.tasks, null, 2));
-
+        const json = JSON.stringify(list.tasks, null, 2);
+        list._lastLoadedText = json;
+        storage.setText(json);
     }
 
     function requestSave() {
@@ -883,7 +983,6 @@ FocusScope {
                     icon: null,
                     title: "",
                     done: false,
-                    priority: null,
                     subtasks: [],
                     streak: 0,
                     bestStreak: 0
@@ -946,6 +1045,9 @@ FocusScope {
             onToggleRequested: function(taskIdx) { dataManager.toggleTask(taskIdx) }
             onRenameRequested: function(taskIdx, newTitle) { dataManager.renameTask(taskIdx, newTitle) }
             onDeleteRequested: function(taskIdx) { dataManager.deleteTask(taskIdx) }
+            onReorderStarted: function(sceneY) { list.beginReorder(todoId, sceneY) }
+            onReorderMoved: function(sceneY) { list.updateReorder(sceneY) }
+            onReorderFinished: list.endReorder()
             onAddSubtaskRequested: function(taskIdx, title) { dataManager.addSubtask(taskIdx, title) }
             onToggleSubtaskRequested: function(taskIdx, subIdx) { dataManager.toggleSubtask(taskIdx, subIdx) }
             onDeleteSubtaskRequested: function(taskIdx, subIdx) { dataManager.deleteSubtask(taskIdx, subIdx) }
@@ -998,10 +1100,10 @@ FocusScope {
                 Layout.alignment: Qt.AlignHCenter
                 text: {
                     if (list.searchQuery.trim().length > 0) {
-                        return qsTr('No matches for "%1"').arg(list.searchQuery.trim())
+                        return Tr.tr('No matches for "%1"').arg(list.searchQuery.trim())
                     }
-                    if (list.statusFilter === "done") return qsTr("Nothing completed yet")
-                    if (list.statusFilter === "active") return qsTr("All caught up!")
+                    if (list.statusFilter === "done") return Tr.tr("Nothing completed yet")
+                    if (list.statusFilter === "active") return Tr.tr("All caught up!")
                     return list.emptyStateText
                 }
                 color: Colours.palette.m3outlineVariant

@@ -59,6 +59,7 @@ Item {
         onLoaded: Qt.callLater(() => item?.forceActiveFocus())
 
         sourceComponent: Tasks {
+            active: root.shouldBeActive
             onCloseRequested: root.screenState.tasks = false
         }
     }

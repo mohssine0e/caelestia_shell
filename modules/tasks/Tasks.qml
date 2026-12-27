@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
@@ -85,9 +86,60 @@ FocusScope {
     property string habitIcon: "task_alt"
 
     property var timeUntilReset: ({ hours: 0, mins: 0 })
+    // True while the popout is actually open (set by Wrapper).
+    property bool active: false
+
+    // Last 7 habit days (oldest first), each with how many habits were done
+    // that day. Uses the same 2am habit-day boundary as DataManager.
+    property date dayTick: new Date()
+    readonly property var habitWeek: {
+        root.dayTick; // re-evaluate when the day changes
+        const resetHour = 2;
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), resetHour);
+        if (now < today)
+            today.setDate(today.getDate() - 1);
+        const tasks = dailyHabitsList.tasks || [];
+        const days = [];
+        const fmt = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        for (let i = 6; i >= 0; i--) {
+            const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i, resetHour);
+            const key = fmt(d);
+            let count = 0;
+            let total = 0;
+            for (const t of tasks) {
+                if (!t)
+                    continue;
+                const floor = t.createdAt ? new Date(t.createdAt) : null;
+                // Avoid counting a habit before it existed.
+                if (floor) {
+                    const created = new Date(floor.getFullYear(), floor.getMonth(), floor.getDate(), resetHour);
+                    if (floor.getHours() < resetHour)
+                        created.setDate(created.getDate() - 1);
+                    if (fmt(created) > key)
+                        continue;
+                }
+                total++;
+                const dates = Array.isArray(t.completionDates) ? t.completionDates : [];
+                const inHistory = dates.indexOf(key) !== -1;
+                const done = t.type === "avoid" ? !inHistory : inHistory;
+                if (done)
+                    count++;
+            }
+            days.push({
+                key: key,
+                label: d.toLocaleDateString(Tr.locale, "ddd"),
+                count: count,
+                total: total,
+                isToday: i === 0
+            });
+        }
+        return days;
+    }
 
     function updateTimeLeft() {
         const now = new Date()
+        root.dayTick = now
         const resetHour = 2
         let end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), resetHour, 0, 0, 0)
         if (now >= end)
@@ -99,12 +151,22 @@ FocusScope {
         timeUntilReset = { hours: hours, mins: mins }
     }
 
+    // Only tick while the popout is open (it stays loaded but hidden
+    // between opens, and the reset countdown is not needed then).
+    onActiveChanged: {
+        if (active) {
+            root.updateTimeLeft()
+            timeTrackerTimer.restart()
+        } else {
+            timeTrackerTimer.stop()
+        }
+    }
+
     Timer {
         id: timeTrackerTimer
         interval: 30000
-        running: true
+        running: false
         repeat: true
-        triggeredOnStart: true
         onTriggered: root.updateTimeLeft()
     }
 
@@ -161,9 +223,9 @@ FocusScope {
                 id: statusFilterSwitcher
                 Layout.alignment: Qt.AlignVCenter
                 model: [
-                    { icon: "format_list_bulleted", text: qsTr("All"), value: "all" },
-                    { icon: "pending", text: qsTr("Active"), value: "active" },
-                    { icon: "task_alt", text: qsTr("Done"), value: "done" }
+                    { icon: "format_list_bulleted", text: Tr.tr("All"), value: "all" },
+                    { icon: "pending", text: Tr.tr("Active"), value: "active" },
+                    { icon: "task_alt", text: Tr.tr("Done"), value: "done" }
                 ]
                 currentValue: root.statusFilter
                 onActivated: value => root.statusFilter = value
@@ -178,7 +240,7 @@ FocusScope {
                 Layout.alignment: Qt.AlignVCenter
                 Layout.preferredWidth: 120
                 fallbackIcon: "tag"
-                fallbackText: qsTr("Category")
+                fallbackText: Tr.tr("Category")
                 menuItems: categoryVariants.instances
                 active: categoryVariants.instances.find(m => m.value === root.categoryFilter)
                     ?? categoryVariants.instances[0] ?? null
@@ -201,27 +263,71 @@ FocusScope {
                 }
             }
 
-            // Daily: completions today + countdown to 2am reset
+            // Daily: last-7-day strip + today's count + countdown to 2am reset
             RowLayout {
                 visible: root.activePage === "daily"
                 spacing: Tokens.spacing.small
                 Layout.alignment: Qt.AlignVCenter
 
-                MaterialIcon {
-                    text: "local_fire_department"
-                    fontStyle: Tokens.font.icon.small
-                    color: Colours.palette.m3primary
-                    fill: dailyHabitsList.doneCount > 0 ? 1 : 0
+                Row {
+                    spacing: 3
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Repeater {
+                        model: root.habitWeek
+
+                        Rectangle {
+                            required property var modelData
+
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: modelData.count > 0
+                                ? Colours.palette.m3primary
+                                : Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
+                            opacity: modelData.isToday ? 1 : 0.75
+                            border.width: modelData.isToday ? 1.5 : 0
+                            border.color: Colours.palette.m3primary
+
+                            HoverHandler {
+                                id: dayHover
+                            }
+
+                            // Tooltip with date + done/total for the day.
+                            Rectangle {
+                                visible: dayHover.hovered
+                                anchors.bottom: parent.top
+                                anchors.bottomMargin: 6
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: dayTip.implicitWidth + 12
+                                height: dayTip.implicitHeight + 6
+                                radius: Tokens.rounding.small
+                                color: Colours.palette.m3surfaceContainerHighest
+                                border.width: 1
+                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
+                                z: 10
+
+                                StyledText {
+                                    id: dayTip
+                                    anchors.centerIn: parent
+                                    text: `${modelData.label} · ${modelData.count}/${modelData.total}`
+                                    font: Tokens.font.label.small
+                                    color: Colours.palette.m3onSurface
+                                }
+                            }
+                        }
+                    }
                 }
+
                 StyledText {
-                    text: qsTr("%1 / %2 today").arg(dailyHabitsList.doneCount).arg(dailyHabitsList.tasks.length)
+                    text: Tr.tr("%1 / %2 today").arg(dailyHabitsList.doneCount).arg(dailyHabitsList.tasks.length)
                     font: Tokens.font.label.medium
                     color: Colours.palette.m3onSurfaceVariant
                 }
                 StyledText {
                     text: root.timeUntilReset.hours > 0
-                          ? qsTr("resets in %1h %2m").arg(root.timeUntilReset.hours).arg(root.timeUntilReset.mins)
-                          : qsTr("resets in %1m").arg(root.timeUntilReset.mins)
+                          ? Tr.tr("resets in %1h %2m").arg(root.timeUntilReset.hours).arg(root.timeUntilReset.mins)
+                          : Tr.tr("resets in %1m").arg(root.timeUntilReset.mins)
                     font: Tokens.font.body.small
                     color: Colours.palette.m3outline
                 }
@@ -237,7 +343,7 @@ FocusScope {
 
                 Layout.preferredWidth: 250
                 leadingIcon: "search"
-                placeholderText: root.activePage === "daily" ? qsTr("Search habits") : qsTr("Search tasks")
+                placeholderText: root.activePage === "daily" ? Tr.tr("Search habits") : Tr.tr("Search tasks")
                 text: root.searchQuery
                 onTextChanged: root.searchQuery = text
 

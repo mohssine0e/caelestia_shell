@@ -39,10 +39,18 @@ Item {
     FileView {
         id: tasksFile
 
-        path: Paths.home + "/tasks.json"
+        readonly property string newPath: `${Paths.data}/tasks/tasks.json`
+        readonly property string legacyPath: `${Paths.home}/tasks.json`
+        path: newPath
         preload: true
         watchChanges: true
         printErrors: false
+
+        onLoadFailed: err => {
+            // Before first migration the file still lives in $HOME.
+            if (err === FileViewError.FileNotFound && path !== legacyPath)
+                path = legacyPath;
+        }
 
         onLoaded: {
             try {

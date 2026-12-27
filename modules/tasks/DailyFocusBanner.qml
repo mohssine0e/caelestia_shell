@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
@@ -22,7 +23,9 @@ StyledRect {
     property string editingGroupId: ""
     property bool isSyncing: false
 
-    readonly property string dataPath: Paths.home + "/daily_focus.json"
+    readonly property string dataPath: `${Paths.data}/tasks/daily_focus.json`
+    readonly property string legacyPath: `${Paths.home}/daily_focus.json`
+    property bool pathReady: false
 
     function findGroup(id) {
         if (!root.groups) return null
@@ -59,15 +62,31 @@ StyledRect {
         id: storageRecovery
         storePath: root.dataPath
         onBackedUp: {
-            Toaster.toast(qsTr("Daily notes file was unreadable"), qsTr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
+            Toaster.toast(Tr.tr("Daily notes file was unreadable"), Tr.tr("A copy is saved at %1").arg(storageRecovery.backupPath), "warning")
             root.writeStorage()
         }
-        onBackupFailed: Toaster.toast(qsTr("Daily notes file is unreadable"), qsTr("Could not back it up. Changes are paused."), "error")
+        onBackupFailed: Toaster.toast(Tr.tr("Daily notes file is unreadable"), Tr.tr("Could not back it up. Changes are paused."), "error")
     }
+
+    Process {
+        id: migrateProc
+        command: ["python3", Quickshell.shellPath("scripts/tasks_migrate.py"), root.dataPath, root.legacyPath]
+        onExited: code => {
+            if (code !== 0) console.warn("[DailyFocus] migrate failed:", code)
+            root.pathReady = true
+        }
+    }
+
+    Component.onCompleted: migrateProc.running = true
 
     FileView {
         id: storage
-        path: root.dataPath
+        path: root.pathReady ? root.dataPath : ""
+        watchChanges: true
+        onFileChanged: {
+            if (!root.isExpanded && !saveTimer.running)
+                storage.reload()
+        }
 
         onLoaded: {
             try {
@@ -340,7 +359,7 @@ StyledRect {
                 BtnSwitcher {
                     id: noteSwitcher
                     y: (notesScroll.height - height) / 2
-                    model: root.groups.map(group => ({ text: group.title || qsTr("Untitled"), value: group.id }))
+                    model: root.groups.map(group => ({ text: group.title || Tr.tr("Untitled"), value: group.id }))
                     currentValue: root.isExpanded ? root.activeNoteId : ""
                     allowReclick: true
                     showOnlyActiveText: false
@@ -372,7 +391,7 @@ StyledRect {
                 id: addGroupField
                 visible: root.addingGroup
                 Layout.preferredWidth: 200
-                placeholderText: qsTr("Group title")
+                placeholderText: Tr.tr("Group title")
                 onAccepted: {
                     root.addGroup(text)
                     clear()
@@ -400,7 +419,7 @@ StyledRect {
                 id: renameGroupField
                 visible: !!root.editingGroupId
                 Layout.preferredWidth: 150
-                placeholderText: qsTr("Rename note")
+                placeholderText: Tr.tr("Rename note")
                 onAccepted: {
                     root.renameGroup(root.editingGroupId, text)
                     focus = false
@@ -466,7 +485,7 @@ StyledRect {
                 StyledText {
                     anchors.fill: parent
                     visible: !scratchpadInput.text && !scratchpadInput.activeFocus
-                    text: qsTr("• Write notes for %1 here...").arg(root.currentGroup ? root.currentGroup.title : "this note")
+                    text: Tr.tr("• Write notes for %1 here...").arg(root.currentGroup ? root.currentGroup.title : "this note")
                     font: scratchpadInput.font
                     color: Qt.alpha(Colours.palette.m3onSurface, 0.45)
                     opacity: 0.6

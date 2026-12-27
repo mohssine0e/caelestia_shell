@@ -6,6 +6,7 @@ import Quickshell
 import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
@@ -163,7 +164,7 @@ Item {
             Layout.preferredHeight: 28
             placeholderFloats: false
             text: root.editPrefill
-            placeholderText: qsTr("Rename…")
+            placeholderText: Tr.tr("Rename…")
             placeholderTextColor: Colours.palette.m3onSurfaceVariant
             color: Colours.palette.m3onSurface
             background: Rectangle { color: "transparent"; border.width: 0 }
