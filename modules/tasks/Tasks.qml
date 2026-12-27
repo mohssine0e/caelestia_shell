@@ -89,57 +89,8 @@ FocusScope {
     // True while the popout is actually open (set by Wrapper).
     property bool active: false
 
-    // Last 7 habit days (oldest first), each with how many habits were done
-    // that day. Uses the same 2am habit-day boundary as DataManager.
-    property date dayTick: new Date()
-    readonly property var habitWeek: {
-        root.dayTick; // re-evaluate when the day changes
-        const resetHour = 2;
-        const now = new Date();
-        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), resetHour);
-        if (now < today)
-            today.setDate(today.getDate() - 1);
-        const tasks = dailyHabitsList.tasks || [];
-        const days = [];
-        const fmt = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-        for (let i = 6; i >= 0; i--) {
-            const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i, resetHour);
-            const key = fmt(d);
-            let count = 0;
-            let total = 0;
-            for (const t of tasks) {
-                if (!t)
-                    continue;
-                const floor = t.createdAt ? new Date(t.createdAt) : null;
-                // Avoid counting a habit before it existed.
-                if (floor) {
-                    const created = new Date(floor.getFullYear(), floor.getMonth(), floor.getDate(), resetHour);
-                    if (floor.getHours() < resetHour)
-                        created.setDate(created.getDate() - 1);
-                    if (fmt(created) > key)
-                        continue;
-                }
-                total++;
-                const dates = Array.isArray(t.completionDates) ? t.completionDates : [];
-                const inHistory = dates.indexOf(key) !== -1;
-                const done = t.type === "avoid" ? !inHistory : inHistory;
-                if (done)
-                    count++;
-            }
-            days.push({
-                key: key,
-                label: d.toLocaleDateString(Tr.locale, "ddd"),
-                count: count,
-                total: total,
-                isToday: i === 0
-            });
-        }
-        return days;
-    }
-
     function updateTimeLeft() {
         const now = new Date()
-        root.dayTick = now
         const resetHour = 2
         let end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), resetHour, 0, 0, 0)
         if (now >= end)
@@ -263,62 +214,18 @@ FocusScope {
                 }
             }
 
-            // Daily: last-7-day strip + today's count + countdown to 2am reset
+            // Daily: completions today + countdown to 2am reset
             RowLayout {
                 visible: root.activePage === "daily"
                 spacing: Tokens.spacing.small
                 Layout.alignment: Qt.AlignVCenter
 
-                Row {
-                    spacing: 3
-                    Layout.alignment: Qt.AlignVCenter
-
-                    Repeater {
-                        model: root.habitWeek
-
-                        Rectangle {
-                            required property var modelData
-
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: modelData.count > 0
-                                ? Colours.palette.m3primary
-                                : Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
-                            opacity: modelData.isToday ? 1 : 0.75
-                            border.width: modelData.isToday ? 1.5 : 0
-                            border.color: Colours.palette.m3primary
-
-                            HoverHandler {
-                                id: dayHover
-                            }
-
-                            // Tooltip with date + done/total for the day.
-                            Rectangle {
-                                visible: dayHover.hovered
-                                anchors.bottom: parent.top
-                                anchors.bottomMargin: 6
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: dayTip.implicitWidth + 12
-                                height: dayTip.implicitHeight + 6
-                                radius: Tokens.rounding.small
-                                color: Colours.palette.m3surfaceContainerHighest
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
-                                z: 10
-
-                                StyledText {
-                                    id: dayTip
-                                    anchors.centerIn: parent
-                                    text: `${modelData.label} · ${modelData.count}/${modelData.total}`
-                                    font: Tokens.font.label.small
-                                    color: Colours.palette.m3onSurface
-                                }
-                            }
-                        }
-                    }
+                MaterialIcon {
+                    text: "local_fire_department"
+                    fontStyle: Tokens.font.icon.small
+                    color: Colours.palette.m3primary
+                    fill: dailyHabitsList.doneCount > 0 ? 1 : 0
                 }
-
                 StyledText {
                     text: Tr.tr("%1 / %2 today").arg(dailyHabitsList.doneCount).arg(dailyHabitsList.tasks.length)
                     font: Tokens.font.label.medium

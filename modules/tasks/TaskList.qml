@@ -800,56 +800,6 @@ FocusScope {
             event.accepted = true
     }
 
-    // ── Drag reorder ──
-    property string reorderTaskId: ""
-    property int reorderFromIndex: -1
-    property int reorderTargetIndex: -1
-
-    function beginReorder(taskId, sceneY) {
-        var from = -1;
-        for (var i = 0; i < filteredModel.count; i++) {
-            if (filteredModel.get(i).todoId === taskId) {
-                from = i;
-                break;
-            }
-        }
-        list.reorderTaskId = taskId;
-        list.reorderFromIndex = from;
-        list.reorderTargetIndex = from;
-        list.updateReorder(sceneY);
-    }
-
-    function updateReorder(sceneY) {
-        if (list.reorderFromIndex < 0)
-            return;
-        var y = scroller.mapFromItem(null, 0, sceneY).y;
-        var target = 0;
-        for (var i = 0; i < filteredModel.count; i++) {
-            var item = scroller.itemAtIndex(i);
-            if (!item)
-                continue;
-            var top = item.mapToItem(scroller, 0, 0).y;
-            if (y >= top)
-                target = i;
-            else
-                break;
-        }
-        list.reorderTargetIndex = target;
-    }
-
-    function endReorder() {
-        if (list.reorderFromIndex >= 0 && list.reorderTargetIndex >= 0
-                && list.reorderTargetIndex !== list.reorderFromIndex) {
-            var fromData = list.dataTaskIndex(list.reorderFromIndex);
-            var toData = list.dataTaskIndex(list.reorderTargetIndex);
-            if (fromData >= 0 && toData >= 0)
-                dataManager.moveTask(fromData, toData);
-        }
-        list.reorderTaskId = "";
-        list.reorderFromIndex = -1;
-        list.reorderTargetIndex = -1;
-    }
-
     // ── Persistence (load/save) ──
     StoreRecovery {
         id: storageRecovery
@@ -1045,9 +995,6 @@ FocusScope {
             onToggleRequested: function(taskIdx) { dataManager.toggleTask(taskIdx) }
             onRenameRequested: function(taskIdx, newTitle) { dataManager.renameTask(taskIdx, newTitle) }
             onDeleteRequested: function(taskIdx) { dataManager.deleteTask(taskIdx) }
-            onReorderStarted: function(sceneY) { list.beginReorder(todoId, sceneY) }
-            onReorderMoved: function(sceneY) { list.updateReorder(sceneY) }
-            onReorderFinished: list.endReorder()
             onAddSubtaskRequested: function(taskIdx, title) { dataManager.addSubtask(taskIdx, title) }
             onToggleSubtaskRequested: function(taskIdx, subIdx) { dataManager.toggleSubtask(taskIdx, subIdx) }
             onDeleteSubtaskRequested: function(taskIdx, subIdx) { dataManager.deleteSubtask(taskIdx, subIdx) }

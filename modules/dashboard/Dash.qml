@@ -17,6 +17,7 @@ GridLayout {
     Rect {
         Layout.row: 0
         Layout.column: 0
+        Layout.columnSpan: 2
         Layout.preferredWidth: Math.max(Tokens.sizes.dashboard.userWidth, 450)
         Layout.preferredHeight: 132
         Layout.fillWidth: true
@@ -28,19 +29,6 @@ GridLayout {
 
             screenState: root.screenState
             facePicker: root.facePicker
-        }
-    }
-
-    Rect {
-        Layout.row: 0
-        Layout.column: 1
-        Layout.preferredWidth: 360
-        Layout.preferredHeight: 132
-
-        radius: Tokens.rounding.extraLarge
-
-        TasksCard {
-            screenState: root.screenState
         }
     }
 

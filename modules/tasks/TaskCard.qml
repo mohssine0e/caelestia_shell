@@ -110,9 +110,6 @@ Item {
     signal selectionRequested(int taskIdx)
     signal subtaskSelectionRequested(int subIdx)
     signal addChildCancelled(int taskIdx, int subIdx)
-    signal reorderStarted(real sceneY)
-    signal reorderMoved(real sceneY)
-    signal reorderFinished()
 
     // ── ListView recycling (reuseItems: true) ───────────────────
     // Reset only non-controller local state; expansion lives in the
@@ -218,49 +215,6 @@ Item {
                 id: mainRow
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.small
-
-                // ── Reorder handle ──────────────────────────────
-                // Drag up/down to reorder. Hidden until the row is hovered or
-                // selected to keep the list calm; Alt+Up/Down does the same.
-                Item {
-                    id: reorderHandle
-
-                    visible: !root.isHabitList && (rowHover.hovered || root.isSelected)
-                    Layout.preferredWidth: visible ? 16 : 0
-                    Layout.preferredHeight: 24
-                    Layout.alignment: Qt.AlignVCenter
-                    opacity: 0.55
-
-                    MaterialIcon {
-                        anchors.centerIn: parent
-                        text: "drag_indicator"
-                        fontStyle: Tokens.font.icon.small
-                        color: Colours.palette.m3onSurfaceVariant
-                    }
-
-                    MouseArea {
-                        id: dragArea
-
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        cursorShape: Qt.SizeVerCursor
-                        preventStealing: true
-
-                        property real startY: 0
-
-                        onPressed: mouse => {
-                            root.selectionRequested(root.taskIndex)
-                            startY = mouse.sceneY
-                            root.reorderStarted(mouse.sceneY)
-                        }
-                        onPositionChanged: mouse => {
-                            if (pressed)
-                                root.reorderMoved(mouse.sceneY)
-                        }
-                        onReleased: root.reorderFinished()
-                        onCanceled: root.reorderFinished()
-                    }
-                }
 
                 // ── Disclosure ──────────────────────────────────
                 // A row with subtasks was only expandable from the keyboard or
