@@ -24,8 +24,6 @@ data model used: for both tasks and habits // to keep for reference
     icon: string | null, // optional
     "type": "avoid",    //string : "build" | "avoid"
 
-    minutes: int,       // estimated time in minutes, 0 = unset
-
     streak: int,
     bestStreak: int,
     lastCompletedDate: string | null,
@@ -34,8 +32,7 @@ data model used: for both tasks and habits // to keep for reference
         {
             id: string,
             title: string,
-            done: bool,
-            minutes: int
+            done: bool
         },
         ...
     ]
@@ -69,7 +66,6 @@ Item {
 
     // Passed in by TaskList (no more reaching for the outer `list` id)
     property bool isHabitList: false
-    property int taskDuration: 0      // subtask sum for parents, own minutes otherwise
 
     property string editingSubId: ""
     property bool showStreak: false
@@ -117,7 +113,7 @@ Item {
     ListView.onPooled: {
         root.animate = false
         root.wasEverExpanded = false
-        addSubtaskField.clear()
+        root.addingSubtask = false
     }
     ListView.onReused: Qt.callLater(function() { root.animate = true })
 
@@ -129,10 +125,9 @@ Item {
     readonly property string taskId: root.taskData?.todoId ?? ""
     readonly property string taskTitle: root.taskData?.title ?? ""
     readonly property bool taskDone: root.taskData?.done ?? false
-    readonly property bool isPinned: !!root.taskData?.pinned
     readonly property bool taskPartial: root.dSub > 0 && root.dSub < root.nSub
     readonly property var subtasks: root.taskData?.subtasks ?? []
-    readonly property var emptySub: ({ id: "", title: "", done: false, minutes: 0 })
+    readonly property var emptySub: ({ id: "", title: "", done: false })
 
     // Read-only accessor used by TaskList's key handler (Right drill-in).
     // Returns null for collapsed/virtualized rows — callers guard for that.
@@ -151,15 +146,11 @@ Item {
     readonly property color streakColor: Colours.streakColour(root.streak)
     readonly property color bestStreakColor: root.streak >= root.bestStreak ? Colours.favouriteColour : Colours.palette.m3onSurfaceVariant
 
-    // Prefill for the title edit field. Subtask-less tasks carry their
-    // estimate inline as "@minutes" (even when it is 0); the submitted
-    // text is parsed back into title + minutes by DataManager.renameTask.
+    // Prefill for the title edit field.
     readonly property string editPrefill: (function() {
-        // Round-trips title + @minutes + #category + link through a rename:
+        // Round-trips title + #category + link through a rename:
         // only the pieces that actually exist are appended.
         const parts = [root.taskTitle]
-        if (root.nSub === 0 && !root.isHabitList)
-            parts.push("@" + (root.taskData?.minutes || 0))
         const cat = root.taskData?.category || ""
         if (cat) parts.push("#" + cat)
         const link = root.taskData?.link || ""
@@ -185,11 +176,9 @@ Item {
              : Colours.tPalette.m3surfaceContainerLow
 
         // ── Border ──
-        border.width: root.isPinned ? 2 : 1
-        border.color: root.isPinned
-            ? Qt.alpha(Colours.palette.m3primary, root.isSelected ? 0.75 : 0.55)
-            : (root.isSelected ? Qt.alpha(Colours.palette.m3primary, 0.45)
-                               : Qt.alpha(Colours.palette.m3outlineVariant, 0.45))
+        border.width: 1
+        border.color: root.isSelected ? Qt.alpha(Colours.palette.m3primary, 0.45)
+                                      : Qt.alpha(Colours.palette.m3outlineVariant, 0.45)
 
         // No Behavior on implicitHeight: animating it re-flowed the whole
         // ListView (and resized the popout) on every frame.
@@ -353,97 +342,74 @@ Item {
                     }
                 }
 
-                // ── Edit Field ──────────────────────────────────
-                StyledTextField {
-                    visible: root.isEditing
+                // ── Edit Field (lazy: only exists while editing) ──
+                Loader {
+                    id: editLoader
+                    active: root.isEditing
+                    visible: active
                     Layout.fillWidth: true
-                    text: root.editPrefill
-                    font: Tokens.font.body.large
-                    property bool commitInProgress: false
 
-                    background: Rectangle {
-                        color: "transparent"
-                        border.width: 0
-                    }
+                    sourceComponent: StyledTextField {
+                        text: root.editPrefill
+                        font: Tokens.font.body.large
+                        property bool commitInProgress: false
 
-                    leftPadding: 0
-                    rightPadding: 0
-                    topPadding: 0
-                    bottomPadding: 0
-                    verticalAlignment: Text.AlignVCenter
-
-                    function commitEdit() {
-                        if (commitInProgress || !root.isEditing)
-                            return
-                        commitInProgress = true
-                        focus = false   // ← release focus BEFORE emitting
-                        // An empty *title* cancels the edit: the "@minutes" tail
-                        // must not count as one (e.g. text "@5" alone).
-                        if (TitleParse.hasTitle(text))
-                            root.renameRequested(root.taskIndex, text)
-                        else {
-                            text = root.editPrefill
-                            root.editingCancelled()
+                        background: Rectangle {
+                            color: "transparent"
+                            border.width: 0
                         }
-                    }
 
-                    onVisibleChanged: {
-                        if (visible) {
+                        leftPadding: 0
+                        rightPadding: 0
+                        topPadding: 0
+                        bottomPadding: 0
+                        verticalAlignment: Text.AlignVCenter
+
+                        function commitEdit() {
+                            if (commitInProgress || !root.isEditing)
+                                return
+                            commitInProgress = true
+                            focus = false   // ← release focus BEFORE emitting
+                            if (TitleParse.hasTitle(text))
+                                root.renameRequested(root.taskIndex, text)
+                            else {
+                                text = root.editPrefill
+                                root.editingCancelled()
+                            }
+                        }
+
+                        Component.onCompleted: {
                             commitInProgress = false
                             text = root.editPrefill
                             forceActiveFocus()
-                            // Pre-select only the title part so a quick retype
-                            // keeps the "@minutes" tail that gets parsed on submit.
-                            if (root.nSub === 0 && !root.isHabitList && root.taskTitle.length > 0 && text.length > root.taskTitle.length)
-                                select(0, root.taskTitle.length)
-                            else
-                                selectAll()
+                            selectAll()
                         }
-                    }
 
-                    Keys.onPressed: event => {
-                        // Consume Return/Enter so commit doesn't let the same
-                        // key bubble up to TaskList and toggle the task.
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            commitEdit()
-                            event.accepted = true
+                        Keys.onPressed: event => {
+                            // Consume Return/Enter so commit doesn't let the same
+                            // key bubble up to TaskList and toggle the task.
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                commitEdit()
+                                event.accepted = true
+                            }
                         }
-                    }
 
-                    Keys.onEscapePressed: event => {
-                        commitInProgress = true
-                        focus = false
-                        root.editingCancelled()
-                        text = root.editPrefill
-                        event.accepted = true   // don't bubble Escape to the root
-                    }
-                    onFocusChanged: {
-                        if (!focus && root.isEditing && !commitInProgress)
-                            commitEdit()
+                        Keys.onEscapePressed: event => {
+                            commitInProgress = true
+                            focus = false
+                            root.editingCancelled()
+                            text = root.editPrefill
+                            event.accepted = true   // don't bubble Escape to the root
+                        }
+                        onFocusChanged: {
+                            if (!focus && root.isEditing && !commitInProgress)
+                                commitEdit()
+                        }
                     }
                 }
 
                 // ── Spacer ──────────────────────────────────────
                 Item { Layout.fillWidth: true }
-
-                // ── Estimated time chip (tasks only) ────────────
-                // Right-aligned with the progress/streak cluster. Hidden
-                // for habits, while editing a subtask-less task (the
-                // ── Minutes chip → timer dropdown ───────────────────
-                RowLayout {
-                    visible: root.taskDuration > 0
-                        && !(root.nSub === 0 && root.isEditing)
-                    Layout.alignment: Qt.AlignVCenter
-
-                    TaskTimerChip {
-                        taskId: root.taskData?.todoId ?? ""
-                        taskTitle: root.taskData?.title ?? ""
-                        minutes: root.taskDuration
-                    }
-                }
-
-
-
 
                 // ── Progress ────────────────────────────────────
                 RowLayout {
@@ -590,7 +556,6 @@ Item {
                                 root.setExpanded(true)
 
                                 root.addingSubtask = true
-                                addSubtaskField.focus = true
                             }
                         }
                     }
@@ -640,10 +605,6 @@ Item {
 
                         isHabitList: root.isHabitList
                         showStreak: root.showStreak && root.isHabitList
-                        subtaskDuration: {
-                            const _t = root.taskMap ? root.taskMap[root.taskId] : null
-                            return _t ? list.getSubtaskDuration(root.taskId, index) : 0
-                        }
 
                         // ── Nested progress props ──
                         nSubNested: _nNested
@@ -702,63 +663,62 @@ Item {
                     }
                 }
 
-                // ── Add-subtask field ──────────────────────────
-                RowLayout {
-                    visible: root.addingSubtask
+                // ── Add-subtask field (lazy) ───────────────────
+                Loader {
+                    id: addSubtaskLoader
+                    active: root.addingSubtask
+                    visible: active
                     Layout.fillWidth: true
                     Layout.topMargin: 0
 
-                    MaterialIcon {
-                        text: "add_circle_outline"
-                        fontStyle: Tokens.font.icon.small
-                        color: Colours.palette.m3primary
-                        opacity: 0.6
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 18
-                    }
+                    sourceComponent: RowLayout {
+                        spacing: Tokens.spacing.small
 
-                    StyledTextField {
-                        id: addSubtaskField
-                        placeholderFloats: false
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-
-
-                        placeholderText: Tr.tr("Add subtask…")
-                        placeholderTextColor: Colours.palette.m3onSurfaceVariant
-                        color: Colours.palette.m3onSurfaceVariant
-
-                        background: Rectangle {
-                            color: "transparent"
-                            border.width: 0
+                        MaterialIcon {
+                            text: "add_circle_outline"
+                            fontStyle: Tokens.font.icon.small
+                            color: Colours.palette.m3primary
+                            opacity: 0.6
+                            Layout.preferredWidth: 20
+                            Layout.preferredHeight: 18
                         }
 
-                        topPadding: 2
-                        bottomPadding: 2
-                        leftPadding: 5
-                        rightPadding: 5
+                        StyledTextField {
+                            id: addSubtaskField
+                            placeholderFloats: false
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
 
-                        Keys.onPressed: event => {
-                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                // Ignore pure "@minutes" input — it has no title.
-                                if (TitleParse.hasTitle(text)) {
-                                    root.addSubtaskRequested(root.taskIndex, text)
-                                    clear()
-                                }
-                                event.accepted = true
+                            placeholderText: Tr.tr("Add subtask…")
+                            placeholderTextColor: Colours.palette.m3onSurfaceVariant
+                            color: Colours.palette.m3onSurfaceVariant
+
+                            background: Rectangle {
+                                color: "transparent"
+                                border.width: 0
                             }
-                        }
-                        Keys.onEscapePressed: {
-                            clear()
-                            focus = false
-                            root.addingSubtask = false
-                            root.subtaskEditingCancelled()
-                        }
 
-                        onVisibleChanged:{
-                            if(visible){
+                            topPadding: 2
+                            bottomPadding: 2
+                            leftPadding: 5
+                            rightPadding: 5
+
+                            Component.onCompleted: forceActiveFocus()
+
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    if (TitleParse.hasTitle(text)) {
+                                        root.addSubtaskRequested(root.taskIndex, text)
+                                        clear()
+                                    }
+                                    event.accepted = true
+                                }
+                            }
+                            Keys.onEscapePressed: {
                                 clear()
-                                forceActiveFocus()
+                                focus = false
+                                root.addingSubtask = false
+                                root.subtaskEditingCancelled()
                             }
                         }
                     }

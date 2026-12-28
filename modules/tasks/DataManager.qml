@@ -14,8 +14,6 @@ data model used: for both tasks and habits // to keep for reference
     icon: string | null,         // optional
     "type": "avoid",            //string : "build" | "avoid"
 
-    minutes: int,              // estimated time in minutes, 0 = unset
-
     streak: int,
     bestStreak: int,
     lastCompletedDate: string | null,           // for normal habits
@@ -29,7 +27,6 @@ data model used: for both tasks and habits // to keep for reference
             id: string,
             title: string,
             done: bool,
-            minutes: int,
             link: string,
             createdAt: number,
             completionDates: string[],
@@ -60,7 +57,6 @@ data model used: for both tasks and habits // to keep for reference
     signal taskDeleted(string taskId)
     signal taskToggled(string taskId, bool newState)
     signal taskRenamed(string taskId, string oldTitle, string newTitle)
-    signal taskPinned(string taskId, bool pinned)
     signal taskMoved(string taskId, int fromIndex, int toIndex)
 
     signal subtaskAdded(string taskId, string subtaskId)
@@ -147,7 +143,7 @@ data model used: for both tasks and habits // to keep for reference
     }
 
     // Delegates to the shared TitleParse helper so every component
-    // (cards, capture fields) agrees on how "@minutes" is parsed.
+    // (cards, capture fields) agrees on how #category / !link are parsed.
     function parseCapturePrefix(text) {
         return TitleParse.parseCapturePrefix(text);
     }
@@ -322,7 +318,7 @@ data model used: for both tasks and habits // to keep for reference
         var mutated = false;
         if (typeof n.title !== "string") { n.title = ""; mutated = true; }
         if (typeof n.done !== "boolean") { n.done = false; mutated = true; }
-        if (typeof n.minutes !== "number") { n.minutes = 0; mutated = true; }
+        if (n.minutes !== undefined) { n.minutes = undefined; mutated = true; }
         if (typeof n.streak !== "number" || n.streak < 0) { n.streak = 0; mutated = true; }
         if (typeof n.bestStreak !== "number" || n.bestStreak < 0) { n.bestStreak = n.streak; mutated = true; }
         if (typeof n.createdAt !== "number") { n.createdAt = Date.now(); mutated = true; }
@@ -420,9 +416,8 @@ data model used: for both tasks and habits // to keep for reference
         }
         if (typeof t.link !== "string") { t.link = ""; mutated = true; }
         if (typeof t.category !== "string") { t.category = ""; mutated = true; }
-        // priority was never surfaced in the UI; priority work lives in the
-        // Daily Focus card instead. Drop the stale field on load.
-        if (t.priority !== undefined) { t.priority = undefined; mutated = true; }
+        // Pinning was removed in favour of free reordering; drop the stale field.
+        if (t.pinned !== undefined) { t.pinned = undefined; mutated = true; }
         return mutated;
     }
 
@@ -507,9 +502,7 @@ data model used: for both tasks and habits // to keep for reference
             title: "",
             done: isAvoid ? true : false,
             type: habitType,
-            minutes: 0,
             icon: icon || null,
-            pinned: false,
             createdAt: Date.now(),
             subtasks: [],
             completionDates: [],
@@ -518,9 +511,8 @@ data model used: for both tasks and habits // to keep for reference
         };
 
         var parsed = parseCapturePrefix(title);
-        if (!parsed.title) return;   // "@15" alone is not a task title
+        if (!parsed.title) return;
         newTask.title = parsed.title;
-        newTask.minutes = parsed.minutes;
         newTask.category = parsed.category;
         newTask.link = parsed.link;
 
@@ -571,8 +563,6 @@ data model used: for both tasks and habits // to keep for reference
         var task = tasks[i];
         if (!task) return;
 
-        // The edit field shows "title @minutes" for tasks without subtasks;
-        // parse the suffix back out on submit so the estimate round-trips.
         var parsed = parseCapturePrefix(newTitle);
         if (!parsed.title) return;
 
@@ -581,11 +571,6 @@ data model used: for both tasks and habits // to keep for reference
             subtasks: task.subtasks ? task.subtasks.slice() : []
         };
 
-        // Only round-trip minutes for subtask-less tasks: their edit field
-        // displays "@minutes". Parents show the subtask sum instead, so a
-        // rename must not overwrite their stored estimate.
-        if (!task.subtasks || task.subtasks.length === 0)
-            changes.minutes = parsed.minutes;
         changes.category = parsed.category;
         changes.link = parsed.link;
 
@@ -620,18 +605,6 @@ data model used: for both tasks and habits // to keep for reference
         taskMoved(item.todoId, fromIndex, toIndex);
     }
 
-    function togglePin(i) {
-        if (i < 0 || i >= tasks.length) return;
-
-        var task = tasks[i];
-        var taskId = task.todoId;
-        var newPinned = !(task.pinned || false);
-        var newTask = copyTask(task, { pinned: newPinned });
-
-        updateTask(i, newTask);
-        taskPinned(taskId, newPinned);
-    }
-
     // ── Subtask CRUD ──
     function addSubtask(taskIndex, title) {
         if (!title || !title.trim()) return;
@@ -641,12 +614,11 @@ data model used: for both tasks and habits // to keep for reference
         var taskId = task.todoId;
 
         var parsed = parseCapturePrefix(title);
-        if (!parsed.title) return;   // "@10" alone is not a subtask title
+        if (!parsed.title) return;
         var newSubtask = {
             id: Date.now() + "-" + Math.floor(Math.random() * 1e6),
             title: parsed.title,
             done: false,
-            minutes: parsed.minutes,
             streak: 0,
             bestStreak: 0,
             createdAt: Date.now(),
@@ -683,7 +655,6 @@ data model used: for both tasks and habits // to keep for reference
             id: sub.id,
             title: sub.title,
             done: !sub.done,
-            minutes: sub.minutes || 0,
             streak: sub.streak || 0,
             bestStreak: sub.bestStreak || 0,
             createdAt: sub.createdAt,
@@ -718,7 +689,6 @@ data model used: for both tasks and habits // to keep for reference
             id: sub.id,
             title: parsed.title,
             done: sub.done,
-            minutes: sub.minutes || 0,
             streak: sub.streak || 0,
             bestStreak: sub.bestStreak || 0,
             createdAt: sub.createdAt,
@@ -728,9 +698,6 @@ data model used: for both tasks and habits // to keep for reference
             children: sub.children || []
         };
 
-        if (!sub.children || sub.children.length === 0) {
-            newSub.minutes = parsed.minutes;
-        }
         newSub.link = parsed.link;
         updateSubtask(taskIndex, subtaskIndex, newSub);
         subtaskRenamed(taskId, sub.id, oldTitle, parsed.title);
@@ -770,7 +737,6 @@ data model used: for both tasks and habits // to keep for reference
             id: Date.now() + "-" + Math.floor(Math.random() * 1e6),
             title: parsed.title,
             done: false,
-            minutes: parsed.minutes,
             streak: 0,
             bestStreak: 0,
             createdAt: Date.now(),
@@ -797,7 +763,6 @@ data model used: for both tasks and habits // to keep for reference
 
         var newNested = Object.assign({}, nested, {
             done: !nested.done,
-            minutes: nested.minutes || 0,
             streak: nested.streak || 0,
             bestStreak: nested.bestStreak || 0,
             createdAt: nested.createdAt,
@@ -829,7 +794,6 @@ data model used: for both tasks and habits // to keep for reference
 
         var newNested = Object.assign({}, nested, {
             title: parsed.title,
-            minutes: parsed.minutes,
             link: parsed.link,
             // carry the streak/history fields through the rename untouched
             createdAt: nested.createdAt,

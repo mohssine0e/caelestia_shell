@@ -24,8 +24,6 @@ StyledRect {
     property bool isSyncing: false
 
     readonly property string dataPath: `${Paths.data}/tasks/daily_focus.json`
-    readonly property string legacyPath: `${Paths.home}/daily_focus.json`
-    property bool pathReady: false
 
     function findGroup(id) {
         if (!root.groups) return null
@@ -68,20 +66,9 @@ StyledRect {
         onBackupFailed: Toaster.toast(Tr.tr("Daily notes file is unreadable"), Tr.tr("Could not back it up. Changes are paused."), "error")
     }
 
-    Process {
-        id: migrateProc
-        command: ["python3", Quickshell.shellPath("scripts/tasks_migrate.py"), root.dataPath, root.legacyPath]
-        onExited: code => {
-            if (code !== 0) console.warn("[DailyFocus] migrate failed:", code)
-            root.pathReady = true
-        }
-    }
-
-    Component.onCompleted: migrateProc.running = true
-
     FileView {
         id: storage
-        path: root.pathReady ? root.dataPath : ""
+        path: root.dataPath
         watchChanges: true
         onFileChanged: {
             if (!root.isExpanded && !saveTimer.running)
@@ -145,12 +132,17 @@ StyledRect {
         syncEditorText()
     }
 
+    function editor() {
+        return scratchpadLoader.item ? scratchpadLoader.item.editor : null
+    }
+
     function syncEditorText() {
-        if (!scratchpadInput) return
+        const input = root.editor()
+        if (!input) return
         var g = root.findGroup(root.activeNoteId)
         var targetText = (g && g.note) ? g.note : ""
         root.isSyncing = true
-        scratchpadInput.text = targetText
+        input.text = targetText
         root.isSyncing = false
     }
 
@@ -158,10 +150,11 @@ StyledRect {
         if (!targetId || targetId === root.activeNoteId) return
 
         // 1. Commit whatever was in the editor to the old note before switching
-        if (scratchpadInput && root.activeNoteId) {
+        const input = root.editor()
+        if (input && root.activeNoteId) {
             var oldGrp = root.findGroup(root.activeNoteId)
-            if (oldGrp && oldGrp.note !== scratchpadInput.text) {
-                oldGrp.note = scratchpadInput.text
+            if (oldGrp && oldGrp.note !== input.text) {
+                oldGrp.note = input.text
             }
         }
 
@@ -175,9 +168,9 @@ StyledRect {
         // 3. Atomically load new note text into editor with sync guard
         var newGrp = root.findGroup(targetId)
         var newText = (newGrp && newGrp.note) ? newGrp.note : ""
-        if (scratchpadInput) {
+        if (input) {
             root.isSyncing = true
-            scratchpadInput.text = newText
+            input.text = newText
             root.isSyncing = false
         }
 
@@ -279,7 +272,8 @@ StyledRect {
         root.switchToNote(newId)
 
         Qt.callLater(() => {
-            if (scratchpadInput) scratchpadInput.forceActiveFocus()
+            const input = root.editor()
+            if (input) input.forceActiveFocus()
         })
     }
 
@@ -450,60 +444,68 @@ StyledRect {
         }
 
         // ── Active Group Multi-Line Scratchpad (Expanded Only) ───
-        Flickable {
-            id: flick
+        // Lazy: the editor is only created while the banner is expanded.
+        Loader {
+            id: scratchpadLoader
+            active: root.isExpanded
+            visible: active
             Layout.fillWidth: true
-            implicitHeight: Math.min(320, Math.max(70, scratchpadInput.contentHeight + 16))
-            contentWidth: width
-            contentHeight: Math.max(implicitHeight, scratchpadInput.contentHeight + 16)
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            visible: root.isExpanded
+            Layout.preferredHeight: item ? item.implicitHeight : 0
 
-            function ensureVisible(r) {
-                if (contentY >= r.y)
-                    contentY = r.y
-                else if (contentY + height <= r.y + r.height + 8)
-                    contentY = r.y + r.height + 8 - height
-            }
+            sourceComponent: Flickable {
+                id: flick
+                property alias editor: scratchpadInput
+                implicitHeight: Math.min(320, Math.max(70, scratchpadInput.contentHeight + 16))
+                contentWidth: width
+                contentHeight: Math.max(implicitHeight, scratchpadInput.contentHeight + 16)
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
-            TextEdit {
-                id: scratchpadInput
-                width: flick.width
-                color: Colours.palette.m3onSurface
-                font: Tokens.font.body.small
-                selectionColor: Qt.alpha(Colours.palette.m3tertiary, 0.35)
-                selectedTextColor: Colours.palette.m3onSurface
-                wrapMode: TextEdit.Wrap
-                selectByMouse: true
-                renderType: TextEdit.NativeRendering
-
-                Component.onCompleted: {
-                    root.syncEditorText()
+                function ensureVisible(r) {
+                    if (contentY >= r.y)
+                        contentY = r.y
+                    else if (contentY + height <= r.y + r.height + 8)
+                        contentY = r.y + r.height + 8 - height
                 }
 
-                StyledText {
-                    anchors.fill: parent
-                    visible: !scratchpadInput.text && !scratchpadInput.activeFocus
-                    text: Tr.tr("• Write notes for %1 here...").arg(root.currentGroup ? root.currentGroup.title : "this note")
-                    font: scratchpadInput.font
-                    color: Qt.alpha(Colours.palette.m3onSurface, 0.45)
-                    opacity: 0.6
-                }
+                TextEdit {
+                    id: scratchpadInput
+                    width: flick.width
+                    color: Colours.palette.m3onSurface
+                    font: Tokens.font.body.small
+                    selectionColor: Qt.alpha(Colours.palette.m3tertiary, 0.35)
+                    selectedTextColor: Colours.palette.m3onSurface
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    renderType: TextEdit.NativeRendering
 
-                onCursorRectangleChanged: {
-                    flick.ensureVisible(cursorRectangle)
-                }
+                    Component.onCompleted: {
+                        root.syncEditorText()
+                    }
 
-                onTextEdited: {
-                    if (root.isSyncing) return
-                    root.updateActiveNote(text)
-                }
+                    StyledText {
+                        anchors.fill: parent
+                        visible: !scratchpadInput.text && !scratchpadInput.activeFocus
+                        text: Tr.tr("• Write notes for %1 here...").arg(root.currentGroup ? root.currentGroup.title : "this note")
+                        font: scratchpadInput.font
+                        color: Qt.alpha(Colours.palette.m3onSurface, 0.45)
+                        opacity: 0.6
+                    }
 
-                Keys.onEscapePressed: event => {
-                    focus = false
-                    root.isExpanded = false
-                    event.accepted = true
+                    onCursorRectangleChanged: {
+                        flick.ensureVisible(cursorRectangle)
+                    }
+
+                    onTextEdited: {
+                        if (root.isSyncing) return
+                        root.updateActiveNote(text)
+                    }
+
+                    Keys.onEscapePressed: event => {
+                        focus = false
+                        root.isExpanded = false
+                        event.accepted = true
+                    }
                 }
             }
         }

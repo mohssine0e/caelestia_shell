@@ -54,17 +54,15 @@ Item {
     readonly property color bestStreakColor:
         root.streak >= root.bestStreak ? Colours.favouriteColour : Colours.palette.m3onSurfaceVariant
     readonly property string editPrefill: (function() {
-        // Round-trips title + @minutes + link through a rename; only the
+        // Round-trips title + link through a rename; only the
         // pieces that actually exist are appended.
         const parts = [root.nestedData?.title ?? ""]
-        parts.push("@" + (root.nestedData?.minutes || 0))
         const link = root.nestedData?.link || ""
         if (link) parts.push("!" + link)
         return parts.join(" ")
     })()
 
     function commitRename(text) {
-        // Ignore pure "@minutes" edits — they carry no title.
         if (!TitleParse.hasTitle(text)) {
             root.editingCancelled()
             return
@@ -158,56 +156,38 @@ Item {
             }
         }
 
-        StyledTextField {
-            visible: root.isEditing
+        Loader {
+            active: root.isEditing
+            visible: active
             Layout.fillWidth: true
             Layout.preferredHeight: 28
-            placeholderFloats: false
-            text: root.editPrefill
-            placeholderText: Tr.tr("Rename…")
-            placeholderTextColor: Colours.palette.m3onSurfaceVariant
-            color: Colours.palette.m3onSurface
-            background: Rectangle { color: "transparent"; border.width: 0 }
-            topPadding: 2
-            bottomPadding: 2
-            leftPadding: 5
-            rightPadding: 5
-            Component.onCompleted: {
-                if (root.isEditing) {
+
+            sourceComponent: StyledTextField {
+                placeholderFloats: false
+                text: root.editPrefill
+                placeholderText: Tr.tr("Rename…")
+                placeholderTextColor: Colours.palette.m3onSurfaceVariant
+                color: Colours.palette.m3onSurface
+                background: Rectangle { color: "transparent"; border.width: 0 }
+                topPadding: 2
+                bottomPadding: 2
+                leftPadding: 5
+                rightPadding: 5
+                Component.onCompleted: {
                     cursorPosition = length
                     forceActiveFocus()
                 }
-            }
-            onVisibleChanged: {
-                if (visible) {
-                    text = root.editPrefill
-                    cursorPosition = text.length
-                    forceActiveFocus()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        root.commitRename(text)
+                        event.accepted = true
+                    }
                 }
-            }
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    root.commitRename(text)
-                    event.accepted = true
+                Keys.onEscapePressed: {
+                    clear()
+                    focus = false
+                    root.editingCancelled()
                 }
-            }
-            Keys.onEscapePressed: {
-                clear()
-                focus = false
-                root.editingCancelled()
-            }
-        }
-
-        // Minutes chip → timer dropdown
-        RowLayout {
-            visible: !root.isHabitList
-                     && (root.nestedData?.minutes || 0) > 0
-            Layout.alignment: Qt.AlignVCenter
-
-            TaskTimerChip {
-                taskId: root.nestedId || `${root.parentSubtaskId}/${root.nestedIndex}`
-                taskTitle: root.nestedData?.title ?? ""
-                minutes: root.nestedData?.minutes || 0
             }
         }
 

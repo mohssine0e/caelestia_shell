@@ -31,11 +31,6 @@ Item {
     property bool isHabitList: false
     property bool showStreak: false
 
-    // Duration for this subtask. Passed in from TaskCard via
-    // list.getSubtaskDuration(todoId, subIdx): sum of children when it has
-    // any, own minutes otherwise (same rule as taskDuration).
-    required property int subtaskDuration
-
     property bool isFirst: false
     property bool isLast: false
     property bool hasChildren: false
@@ -119,10 +114,9 @@ Item {
 
     readonly property string editId: `${root.taskData.todoId}__${root.subtaskId}`
     readonly property string editPrefill: (function() {
-        // Round-trips title + @minutes + link through a rename; only the
+        // Round-trips title + link through a rename; only the
         // pieces that actually exist are appended.
         const parts = [root.title]
-        parts.push("@" + (root.subtaskData?.minutes || 0))
         const link = root.subtaskData?.link || ""
         if (link) parts.push("!" + link)
         return parts.join(" ")
@@ -249,87 +243,62 @@ Item {
                     }
                 }
 
-                StyledTextField {
-                    visible: root.isEditing
+                Loader {
+                    id: editLoader
+                    active: root.isEditing
+                    visible: active
                     Layout.fillWidth: true
-                    text: root.editPrefill
-                    font: Tokens.font.body.medium
-                    property bool commitInProgress: false
 
-                    background: Rectangle { color: "transparent"; border.width: 0 }
-                    leftPadding: 0
-                    rightPadding: 0
-                    topPadding: 0
-                    bottomPadding: 0
-                    verticalAlignment: Text.AlignVCenter
+                    sourceComponent: StyledTextField {
+                        text: root.editPrefill
+                        font: Tokens.font.body.medium
+                        property bool commitInProgress: false
 
-                    function commitEdit() {
-                        if (commitInProgress || !root.isEditing) return
-                        commitInProgress = true
-                        focus = false
-                        if (TitleParse.hasTitle(text))
-                            root.renameRequested(root.taskIndex, root.subtaskIndex, text)
-                        else {
-                            text = root.editPrefill
-                            root.editingCancelled()
+                        background: Rectangle { color: "transparent"; border.width: 0 }
+                        leftPadding: 0
+                        rightPadding: 0
+                        topPadding: 0
+                        bottomPadding: 0
+                        verticalAlignment: Text.AlignVCenter
+
+                        function commitEdit() {
+                            if (commitInProgress || !root.isEditing) return
+                            commitInProgress = true
+                            focus = false
+                            if (TitleParse.hasTitle(text))
+                                root.renameRequested(root.taskIndex, root.subtaskIndex, text)
+                            else {
+                                text = root.editPrefill
+                                root.editingCancelled()
+                            }
                         }
-                    }
 
-                    onVisibleChanged: {
-                        if (visible) {
+                        Component.onCompleted: {
                             commitInProgress = false
                             text = root.editPrefill
                             forceActiveFocus()
-                            if (root.title.length > 0 && text.length > root.title.length)
-                                select(0, root.title.length)
-                            else
-                                selectAll()
+                            selectAll()
                         }
-                    }
-                    onAccepted: commitEdit()
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            commitEdit()
+                        onAccepted: commitEdit()
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                commitEdit()
+                                event.accepted = true
+                            }
+                        }
+                        Keys.onEscapePressed: event => {
+                            commitInProgress = true
+                            focus = false
+                            root.editingCancelled()
+                            text = root.editPrefill
                             event.accepted = true
                         }
-                    }
-                    Keys.onEscapePressed: event => {
-                        commitInProgress = true
-                        focus = false
-                        root.editingCancelled()
-                        text = root.editPrefill
-                        event.accepted = true
-                    }
-                    onFocusChanged: {
-                        if (!focus && root.isEditing && !commitInProgress)
-                            commitEdit()
+                        onFocusChanged: {
+                            if (!focus && root.isEditing && !commitInProgress)
+                                commitEdit()
+                        }
                     }
                 }
-            //    // ── Estimated time: clock + minutes stacked ────────────────
-            //     StyledText {
-            //         visible: !root.isEditing && root.subtaskDuration > 0
-            //         Layout.alignment: Qt.AlignVCenter
-
-            //         text: root.subtaskDuration >= 60
-            //             ? `${Math.floor(root.subtaskDuration / 60)}h${root.subtaskDuration % 60 ? `${root.subtaskDuration % 60}` : ""}`
-            //             : `${root.subtaskDuration}m`
-            //         font: Tokens.font.label.small
-            //         color: Colours.palette.m3onSurfaceVariant
-            //         opacity: 0.7
-            //     }
-
-                RowLayout {
-                    visible: root.subtaskDuration > 0
-                        && !(root.nSub === 0 && root.isEditing)
-                    Layout.alignment: Qt.AlignVCenter
-
-                    TaskTimerChip {
-                        taskId: root.subtaskId || `${root.taskData?.todoId ?? ""}/${root.subtaskIndex}`
-                        taskTitle: root.subtaskData?.title ?? root.taskData?.title ?? ""
-                        minutes: root.subtaskDuration
-                    }
-                }
-
                 RowLayout {
                     visible: root.nSubNested > 0 && !root.isEditing
                     spacing: Tokens.spacing.small
@@ -437,7 +406,6 @@ Item {
                                 root.selectionRequested(root.taskIndex, root.subtaskIndex)
                                 root.setExpanded(true)
                                 root.addingChild = true
-                                addChildField.focus = true
                             }
                         }
                     }
@@ -518,54 +486,56 @@ Item {
                 }
             }
 
-            RowLayout {
-                visible: root.addingChild
+            Loader {
+                id: addChildLoader
+                active: root.addingChild
+                visible: active
                 Layout.fillWidth: true
                 Layout.leftMargin: root.childContentX
                 Layout.topMargin: 0
 
-                MaterialIcon {
-                    text: "add_circle_outline"
-                    font: Tokens.font.icon.small
-                    color: Colours.palette.m3primary
-                    opacity: 0.6
-                }
+                sourceComponent: RowLayout {
+                    spacing: Tokens.spacing.small
 
-                StyledTextField {
-                    id: addChildField
-                    placeholderFloats: false
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 28
-                    placeholderText: Tr.tr("Add nested subtask…")
-                    placeholderTextColor: Colours.palette.m3onSurfaceVariant
-                    color: Colours.palette.m3onSurfaceVariant
+                    MaterialIcon {
+                        text: "add_circle_outline"
+                        fontStyle: Tokens.font.icon.small
+                        color: Colours.palette.m3primary
+                        opacity: 0.6
+                    }
 
-                    background: Rectangle { color: "transparent"; border.width: 0 }
+                    StyledTextField {
+                        id: addChildField
+                        placeholderFloats: false
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 28
+                        placeholderText: Tr.tr("Add nested subtask…")
+                        placeholderTextColor: Colours.palette.m3onSurfaceVariant
+                        color: Colours.palette.m3onSurfaceVariant
 
-                    topPadding: 2
-                    bottomPadding: 2
-                    leftPadding: 5
-                    rightPadding: 5
+                        background: Rectangle { color: "transparent"; border.width: 0 }
 
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            if (TitleParse.hasTitle(text)) {
-                                root.addChildRequested(root.taskIndex, root.subtaskIndex, text)
-                                clear()
+                        topPadding: 2
+                        bottomPadding: 2
+                        leftPadding: 5
+                        rightPadding: 5
+
+                        Component.onCompleted: forceActiveFocus()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                if (TitleParse.hasTitle(text)) {
+                                    root.addChildRequested(root.taskIndex, root.subtaskIndex, text)
+                                    clear()
+                                }
+                                event.accepted = true
                             }
-                            event.accepted = true
                         }
-                    }
-                    Keys.onEscapePressed: {
-                        clear()
-                        focus = false
-                        root.addingChild = false
-                        root.addChildCancelled(root.taskIndex, root.subtaskIndex)
-                    }
-                    onVisibleChanged: {
-                        if (visible) {
+                        Keys.onEscapePressed: {
                             clear()
-                            forceActiveFocus()
+                            focus = false
+                            root.addingChild = false
+                            root.addChildCancelled(root.taskIndex, root.subtaskIndex)
                         }
                     }
                 }

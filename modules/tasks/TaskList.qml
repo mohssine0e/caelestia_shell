@@ -26,8 +26,6 @@ FocusScope {
     property string categoryFilter: "all"
 
     readonly property string dataPath: `${Paths.data}/tasks/${list.dataType}.json`
-    readonly property string legacyPath: `${Paths.home}/${list.dataType}.json`
-    property bool pathReady: false
     property string _lastLoadedText: ""
     
     readonly property string emptyStateText: list.dataType === "habits" ? Tr.tr("No habits yet") : Tr.tr("No tasks yet")
@@ -53,13 +51,11 @@ FocusScope {
     // object), so nothing needs manual invalidation: a changed task simply
     // misses and is recomputed.
     property var _progressCache: ({})
-    property var _durationCache: ({})
     property var _searchCache: ({})
     readonly property var _emptyProgress: ({ total: 0, done: 0, ratio: 0 })
 
     function resetCaches() {
         _progressCache = ({})
-        _durationCache = ({})
         _searchCache = ({})
     }
 
@@ -81,39 +77,6 @@ FocusScope {
         _progressCache[todoId] = { task: task, value: res }
         return res
     }
-
-    function getTaskDuration(todoId) {
-        var task = taskMap[todoId]
-        if (!task) return 0
-        var cached = _durationCache[todoId]
-        if (cached && cached.task === task) return cached.value
-        var subs = task.subtasks || []
-        var val = 0
-        if (subs.length > 0) {
-            for (var i = 0; i < subs.length; i++) val += (subs[i].minutes || 0)
-        } else {
-            val = task.minutes || 0
-        }
-        _durationCache[todoId] = { task: task, value: val }
-        return val
-    }
-
-        function getSubtaskDuration(todoId, subIdx) {
-        var task = taskMap[todoId]
-        if (!task) return 0
-        var sub = (task.subtasks || [])[subIdx]
-        if (!sub) return 0
-
-        var kids = sub.children || []
-        if (kids.length > 0) {
-            var val = 0
-            for (var i = 0; i < kids.length; i++) val += (kids[i].minutes || 0)
-            return val
-        }
-        return sub.minutes || 0
-    }
-
-    
 
     // One lower-cased haystack per task (title + subtask titles) so a search
     // is a single indexOf per task instead of toLowerCase() on every subtask.
@@ -194,14 +157,6 @@ FocusScope {
         }
 
         onTaskToggled: (taskId, newState) => {
-            list.tasks = dataManager.tasks
-            list.updateMapsForTask(taskId)
-            list.updateFilteredModel()
-            list.rebuildNavCounts()
-            list.requestSave()
-        }
-
-        onTaskPinned: (taskId, pinned) => {
             list.tasks = dataManager.tasks
             list.updateMapsForTask(taskId)
             list.updateFilteredModel()
@@ -361,32 +316,21 @@ FocusScope {
     }
 
     function updateFilteredModel() {
-        var pinnedActiveIds = [];
-        var unpinnedActiveIds = [];
-        var pinnedDoneIds = [];
-        var unpinnedDoneIds = [];
+        var activeIds = [];
+        var doneIds = [];
 
         var allIds = dataManager.getFilteredTasks("", "");
         for (var i = 0; i < allIds.length; i++) {
             var tid = allIds[i];
             var task = list.taskMap[tid];
             if (list.matchesFilter(task, tid)) {
-                if (task && task.pinned) {
-                    if (task.done) {
-                        pinnedDoneIds.push(tid);
-                    } else {
-                        pinnedActiveIds.push(tid);
-                    }
-                } else {
-                    if (task && task.done) {
-                        unpinnedDoneIds.push(tid);
-                    } else {
-                        unpinnedActiveIds.push(tid);
-                    }
-                }
+                if (task && task.done)
+                    doneIds.push(tid);
+                else
+                    activeIds.push(tid);
             }
         }
-        var filteredIds = pinnedActiveIds.concat(unpinnedActiveIds, pinnedDoneIds, unpinnedDoneIds);
+        var filteredIds = activeIds.concat(doneIds);
 
         // Fast-path: check if model already matches target exactly
         var targetCount = filteredIds.length;
@@ -758,20 +702,6 @@ FocusScope {
             return
         }
 
-        // P key to toggle pinned status of selected task
-        if (event.key === Qt.Key_P && !event.modifiers) {
-            if (navController.selectedIndex >= 0 && navController.selectedIndex < filteredModel.count) {
-                var tid = filteredModel.get(navController.selectedIndex).todoId;
-                var absIdx = list.taskIndexMap[tid];
-                if (absIdx !== undefined && absIdx >= 0) {
-                    dataManager.togglePin(absIdx);
-                    event.accepted = true;
-                    return;
-                }
-            }
-        }
-
-
         // Space activates the same selected task/subtask as Enter. Text
         // editors retain their normal space input; holding it toggles once.
         if (event.key === Qt.Key_Space && event.modifiers === Qt.NoModifier) {
@@ -811,20 +741,9 @@ FocusScope {
         onBackupFailed: Toaster.toast(Tr.tr("Tasks file is unreadable"), Tr.tr("Could not back it up. Changes are paused."), "error")
     }
 
-    Process {
-        id: migrateProc
-        command: ["python3", Quickshell.shellPath("scripts/tasks_migrate.py"), list.dataPath, list.legacyPath]
-        onExited: code => {
-            if (code !== 0) console.warn("[Tasks] migrate failed:", code)
-            list.pathReady = true
-        }
-    }
-
-    Component.onCompleted: migrateProc.running = true
-
     FileView {
         id: storage
-        path: list.pathReady ? list.dataPath : ""
+        path: list.dataPath
         watchChanges: true
         onFileChanged: {
             if (list.editingTaskId === "" && list.editingSubId === "" && !saveTimer.running)
@@ -846,7 +765,6 @@ FocusScope {
                     }
                     if (!t.todoId) t.todoId = String(t.id || Date.now() + "-" + i);
                     t.todoId = String(t.todoId);
-                    if (t.pinned === undefined) t.pinned = false;
                 }
                 list.resetCaches();
                 list.tasks = parsed;
@@ -962,10 +880,6 @@ FocusScope {
             nSub: progressData.total
             dSub: progressData.done
             prog: progressData.ratio
-            taskDuration: {
-                const _t =taskMap[todoId]
-                return _t ? list.getTaskDuration(todoId) : 0
-            }
             isHabitList: list.isHabitList
             icon: list.isHabitList ? (task.icon || "") : ""
             showStreak: list.isHabitList

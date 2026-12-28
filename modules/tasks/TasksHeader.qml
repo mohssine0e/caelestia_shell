@@ -81,9 +81,8 @@ Item {
                 implicitHeight: pageSwitch.implicitHeight + 4
                 leadingIcon: root.activePage === "daily" ? root.habitIcon : "checklist"
                 borderWidth: 1
-                placeholderText: root.activePage === "daily" ? (root.habitType === "avoid" ? Tr.tr("Avoid a habit  ·  @30  #health") : Tr.tr("Add a habit  ·  @30  #health")) : Tr.tr("Capture a task  ·  @30  #work  !link")
+                placeholderText: root.activePage === "daily" ? (root.habitType === "avoid" ? Tr.tr("Avoid a habit  ·  #health") : Tr.tr("Add a habit  ·  #health")) : Tr.tr("Capture a task  ·  #work  !link")
                 onAccepted: {
-                    // Ignore pure "@minutes" input — it has no title.
                     if (TitleParse.hasTitle(text)) {
                         root.captureAccepted(text);
                         clear();
@@ -150,7 +149,7 @@ Item {
         }
 
         // ── Capture preview ────────────────────────────────────
-        // While typing a capture this previews what the @/#/! prefixes will
+        // While typing a capture this previews what the #/! prefixes will
         // store. The row is removed from the layout when there is nothing to
         // preview, so no empty line is left above the list.
         StyledText {
@@ -159,7 +158,7 @@ Item {
             Layout.fillWidth: true
 
             readonly property var parsed: TitleParse.parseCapturePrefix(captureField.text)
-            readonly property bool hasParsed: captureField.text.length > 0 && (parsed.minutes > 0 || (parsed.category || "") !== "" || (parsed.link || "") !== "")
+            readonly property bool hasParsed: captureField.text.length > 0 && ((parsed.category || "") !== "" || (parsed.link || "") !== "")
 
             visible: hasParsed
 
@@ -167,8 +166,6 @@ Item {
                 if (!hasParsed)
                     return "";
                 const bits = [];
-                if (parsed.minutes > 0)
-                    bits.push(Tr.tr("%1 min").arg(parsed.minutes));
                 if ((parsed.category || "") !== "")
                     bits.push("#" + parsed.category);
                 if ((parsed.link || "") !== "")
