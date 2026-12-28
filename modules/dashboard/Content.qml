@@ -187,13 +187,13 @@ Item {
 
                         sourceComponent: modelData.component
 
-                        Component.onCompleted: active = Qt.binding(() => {
-                            if (index === view.currentIndex)
-                                return true;
-                            const vx = Math.floor(view.visibleArea.xPosition * view.contentWidth);
-                            const vex = Math.floor(vx + view.visibleArea.widthRatio * view.contentWidth);
-                            return (vx >= x && vx <= x + implicitWidth) || (vex >= x && vex <= x + implicitWidth);
-                        })
+                        // Keep only the current page alive; during a swipe also
+                        // instantiate the immediate neighbour so it is revealed
+                        // smoothly. Derived from the tab index rather than the
+                        // loader's own geometry, which would feed back into
+                        // implicitWidth and trigger a binding loop.
+                        active: index === view.currentIndex
+                            || (view.moving && Math.abs(index - view.currentIndex) === 1)
                     }
                 }
             }
