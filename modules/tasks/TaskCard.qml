@@ -145,11 +145,9 @@ Item {
 
     // Prefill for the title edit field.
     readonly property string editPrefill: (function() {
-        // Round-trips title + #category + link through a rename:
+        // Round-trips title + link through a rename:
         // only the pieces that actually exist are appended.
         const parts = [root.taskTitle]
-        const cat = root.taskData ? (root.taskData.category || "") : ""
-        if (cat) parts.push("#" + cat)
         const link = root.taskData ? (root.taskData.link || "") : ""
         if (link) parts.push("!" + link)
         return parts.join(" ")

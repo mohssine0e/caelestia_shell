@@ -112,7 +112,6 @@ class TaskData : public QObject {
     Q_PROPERTY(bool done READ done WRITE setDone NOTIFY doneChanged)
     Q_PROPERTY(QString type READ type WRITE setType NOTIFY typeChanged)
     Q_PROPERTY(QString icon READ icon WRITE setIcon NOTIFY iconChanged)
-    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged)
     Q_PROPERTY(QString link READ link WRITE setLink NOTIFY linkChanged)
     Q_PROPERTY(int streak READ streak WRITE setStreak NOTIFY streakChanged)
     Q_PROPERTY(int bestStreak READ bestStreak WRITE setBestStreak NOTIFY bestStreakChanged)
@@ -144,9 +143,6 @@ public:
 
     [[nodiscard]] QString icon() const;
     void setIcon(const QString& icon);
-
-    [[nodiscard]] QString category() const;
-    void setCategory(const QString& category);
 
     [[nodiscard]] QString link() const;
     void setLink(const QString& link);
@@ -190,7 +186,6 @@ signals:
     void doneChanged();
     void typeChanged();
     void iconChanged();
-    void categoryChanged();
     void linkChanged();
     void streakChanged();
     void bestStreakChanged();
@@ -205,7 +200,6 @@ private:
     bool m_done = false;
     QString m_type;
     QString m_icon;
-    QString m_category;
     QString m_link;
     int m_streak = 0;
     int m_bestStreak = 0;

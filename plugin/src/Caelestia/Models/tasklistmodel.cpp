@@ -41,8 +41,7 @@ bool needsTaskMigration(const QJsonObject& o) {
     if (hasLegacyKeys(o))
         return true;
     for (const auto& key : { u"subtasks"_s, u"todoId"_s, u"title"_s, u"done"_s, u"type"_s, u"icon"_s, u"streak"_s,
-                 u"bestStreak"_s, u"createdAt"_s, u"completionDates"_s, u"lastCompletedDate"_s, u"link"_s,
-                 u"category"_s }) {
+                 u"bestStreak"_s, u"createdAt"_s, u"completionDates"_s, u"lastCompletedDate"_s, u"link"_s }) {
         if (!o.contains(key))
             return true;
     }
@@ -69,17 +68,6 @@ bool needsSubMigration(const QJsonObject& o) {
             return true;
     }
     return false;
-}
-
-QStringList sortedCategories(const QList<TaskData*>& tasks) {
-    QStringList out;
-    for (const auto* t : tasks) {
-        const QString c = t->category().trimmed();
-        if (!c.isEmpty() && !out.contains(c))
-            out << c;
-    }
-    std::sort(out.begin(), out.end());
-    return out;
 }
 
 } // namespace
@@ -176,34 +164,6 @@ void TaskListModel::setStatusFilter(const QString& filter) {
     rebuildFiltered();
 }
 
-QString TaskListModel::searchQuery() const {
-    return m_searchQuery;
-}
-
-void TaskListModel::setSearchQuery(const QString& query) {
-    if (m_searchQuery == query)
-        return;
-    m_searchQuery = query;
-    emit searchQueryChanged();
-    rebuildFiltered();
-}
-
-QString TaskListModel::categoryFilter() const {
-    return m_categoryFilter;
-}
-
-void TaskListModel::setCategoryFilter(const QString& filter) {
-    if (m_categoryFilter == filter)
-        return;
-    m_categoryFilter = filter;
-    emit categoryFilterChanged();
-    rebuildFiltered();
-}
-
-QStringList TaskListModel::categories() const {
-    return sortedCategories(m_tasks);
-}
-
 bool TaskListModel::paused() const {
     return m_paused;
 }
@@ -298,7 +258,6 @@ TaskListModel::ParsedCapture TaskListModel::parseCapturePrefix(const QString& te
     static const QRegularExpression schemeRe(uR"(^https?://)"_s, QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression trailingRe(uR"([.,;:!?)\]}'"]+$)"_s);
     static const QRegularExpression bareUrlRe(uR"(https?://\S+)"_s, QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression catRe(uR"(#[A-Za-z][A-Za-z0-9_-]*)"_s);
     static const QRegularExpression wsRe(uR"(\s+)"_s);
 
     ParsedCapture out;
@@ -326,12 +285,6 @@ TaskListModel::ParsedCapture TaskListModel::parseCapturePrefix(const QString& te
         }
     }
 
-    const auto cat = catRe.match(title);
-    if (cat.hasMatch()) {
-        out.category = cat.captured(0).mid(1).toLower();
-        title.replace(catRe, u" "_s);
-    }
-
     title.replace(wsRe, u" "_s);
     out.title = title.trimmed();
     return out;
@@ -345,7 +298,6 @@ QVariantMap TaskListModel::previewCapture(const QString& text) const {
     const ParsedCapture parsed = parseCapturePrefix(text);
     QVariantMap out;
     out.insert(u"title"_s, parsed.title);
-    out.insert(u"category"_s, parsed.category);
     out.insert(u"link"_s, parsed.link);
     out.insert(u"hasTitle"_s, !parsed.title.isEmpty());
     return out;
@@ -573,49 +525,10 @@ bool TaskListModel::matchesFilter(const TaskData* task) const {
         return false;
     if (m_statusFilter == u"done"_s && !task->done())
         return false;
-    const QString cat = m_categoryFilter.toLower();
-    if (cat != u"all"_s && task->category().toLower() != cat)
-        return false;
-    const QString q = m_searchQuery.trimmed().toLower();
-    if (!q.isEmpty()) {
-        bool match = task->title().toLower().contains(q);
-        if (!match) {
-            for (const auto* s : task->subtaskList()) {
-                if (s->title().toLower().contains(q)) {
-                    match = true;
-                    break;
-                }
-                for (const auto* c : s->childrenList()) {
-                    if (c->title().toLower().contains(q)) {
-                        match = true;
-                        break;
-                    }
-                }
-                if (match)
-                    break;
-            }
-        }
-        if (!match)
-            return false;
-    }
     return true;
 }
 
 void TaskListModel::rebuildFiltered() {
-    if (m_categoryFilter != u"all"_s) {
-        bool stillThere = false;
-        for (const auto* t : m_tasks) {
-            if (t->category().toLower() == m_categoryFilter.toLower()) {
-                stillThere = true;
-                break;
-            }
-        }
-        if (!stillThere) {
-            m_categoryFilter = u"all"_s;
-            emit categoryFilterChanged();
-        }
-    }
-
     QList<TaskData*> active;
     QList<TaskData*> done;
     for (auto* t : m_tasks) {
@@ -872,7 +785,6 @@ void TaskListModel::addTask(const QString& title, const QString& icon, const QSt
     task->setDone(isAvoid);
     task->setType(isAvoid ? u"avoid"_s : u"build"_s);
     task->setIcon(icon);
-    task->setCategory(parsed.category);
     task->setLink(parsed.link);
     task->setCreatedAt(static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
     if (m_habitMode) {
@@ -915,7 +827,6 @@ void TaskListModel::renameTask(const QString& todoId, const QString& newTitle) {
     if (parsed.title.isEmpty())
         return;
     task->setTitle(parsed.title);
-    task->setCategory(parsed.category);
     task->setLink(parsed.link);
     rebuildFiltered();
     emit taskRenamed(todoId);

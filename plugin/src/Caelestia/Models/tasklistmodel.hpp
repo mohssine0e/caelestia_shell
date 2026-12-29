@@ -31,9 +31,6 @@ class TaskListModel : public QAbstractListModel {
     Q_PROPERTY(int activeCount READ activeCount NOTIFY tasksChanged)
     Q_PROPERTY(int doneCount READ doneCount NOTIFY tasksChanged)
     Q_PROPERTY(QString statusFilter READ statusFilter WRITE setStatusFilter NOTIFY statusFilterChanged)
-    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
-    Q_PROPERTY(QString categoryFilter READ categoryFilter WRITE setCategoryFilter NOTIFY categoryFilterChanged)
-    Q_PROPERTY(QStringList categories READ categories NOTIFY tasksChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     Q_PROPERTY(QString currentHabitDay READ currentHabitDay NOTIFY currentHabitDayChanged)
 
@@ -56,14 +53,6 @@ public:
 
     [[nodiscard]] QString statusFilter() const;
     void setStatusFilter(const QString& filter);
-
-    [[nodiscard]] QString searchQuery() const;
-    void setSearchQuery(const QString& query);
-
-    [[nodiscard]] QString categoryFilter() const;
-    void setCategoryFilter(const QString& filter);
-
-    [[nodiscard]] QStringList categories() const;
 
     [[nodiscard]] bool paused() const;
     void setPaused(bool paused);
@@ -103,15 +92,13 @@ public:
     Q_INVOKABLE [[nodiscard]] qint64 msUntilNextReset() const;
     Q_INVOKABLE void reload();
 
-    // Capture-prefix preview for the header field (title/#category/!link).
+    // Capture-prefix preview for the header field (title/!link).
     Q_INVOKABLE [[nodiscard]] QVariantMap previewCapture(const QString& text) const;
     Q_INVOKABLE [[nodiscard]] bool hasTitle(const QString& text) const;
 
 signals:
     void loadedChanged();
     void statusFilterChanged();
-    void searchQueryChanged();
-    void categoryFilterChanged();
     void pausedChanged();
     void currentHabitDayChanged();
     void tasksChanged();
@@ -138,7 +125,6 @@ signals:
 private:
     struct ParsedCapture {
         QString title;
-        QString category;
         QString link;
     };
     static ParsedCapture parseCapturePrefix(const QString& text);
@@ -182,8 +168,6 @@ private:
     bool m_loaded = false;
     bool m_paused = false;
     QString m_statusFilter = QStringLiteral("all");
-    QString m_searchQuery;
-    QString m_categoryFilter = QStringLiteral("all");
     QString m_currentHabitDay;
     QString m_lastLoadedText;
 

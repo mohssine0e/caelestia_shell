@@ -22,9 +22,6 @@ FocusScope {
     readonly property var listModel: TaskStore.forType(list.dataType)
 
     property string statusFilter: "all"
-    property string searchQuery: ""
-    property string categoryFilter: "all"
-    property string _searchDebounced: ""
     // True once the C++ TaskStore singleton has handed us its model.
     property bool _modelReady: false
 
@@ -41,22 +38,12 @@ FocusScope {
     readonly property int doneCount: list.listModel ? list.listModel.doneCount : 0
     readonly property int visibleTaskCount: list.listModel ? list.listModel.count : 0
 
-    readonly property var categoryOptions: {
-        var opts = [{ text: Tr.tr("All"), value: "all" }]
-        const cats = list.listModel ? list.listModel.categories : []
-        for (var i = 0; i < cats.length; i++)
-            opts.push({ text: cats[i], value: cats[i] })
-        return opts
-    }
-
     // Keep the C++ store's filter state in sync with the QML controls.
     function _syncModelState() {
         list._modelReady = list.listModel !== null && list.listModel !== undefined
         if (!list._modelReady)
             return
         list.listModel.statusFilter = list.statusFilter
-        list.listModel.categoryFilter = list.categoryFilter
-        list.listModel.searchQuery = list._searchDebounced
         list.listModel.paused = list.editingTaskId !== "" || list.editingSubId !== ""
         list.rebuildNavCounts()
     }
@@ -70,26 +57,9 @@ FocusScope {
     onEditingTaskIdChanged: _syncPaused()
     onEditingSubIdChanged: _syncPaused()
 
-    Timer {
-        id: searchDebounce
-        interval: 80
-        onTriggered: {
-            list._searchDebounced = list.searchQuery
-            if (list._modelReady)
-                list.listModel.searchQuery = list._searchDebounced
-            list._afterFilterChanged()
-        }
-    }
-
-    onSearchQueryChanged: searchDebounce.restart()
     onStatusFilterChanged: {
         if (list._modelReady)
             list.listModel.statusFilter = list.statusFilter
-        list._afterFilterChanged()
-    }
-    onCategoryFilterChanged: {
-        if (list._modelReady)
-            list.listModel.categoryFilter = list.categoryFilter
         list._afterFilterChanged()
     }
 
@@ -111,10 +81,6 @@ FocusScope {
         }
         function onLoadedChanged() {
             list.rebuildNavCounts()
-        }
-        function onCategoryFilterChanged() {
-            if (list.listModel && list.categoryFilter !== list.listModel.categoryFilter)
-                list.categoryFilter = list.listModel.categoryFilter
         }
         function onErrorOccurred(title, detail, severity) {
             Toaster.toast(title, detail, severity === "warning" ? "warning" : "error")
@@ -468,17 +434,13 @@ FocusScope {
 
             MaterialIcon {
                 Layout.alignment: Qt.AlignHCenter
-                text: list.searchQuery.trim().length > 0 ? "search_off"
-                    : list.statusFilter === "done" ? "sentiment_satisfied" : "check_circle"
+                text: list.statusFilter === "done" ? "sentiment_satisfied" : "check_circle"
                 fontStyle: Tokens.font.icon.builders.extraLarge.build()
                 color: Colours.palette.m3outlineVariant
             }
             StyledText {
                 Layout.alignment: Qt.AlignHCenter
                 text: {
-                    if (list.searchQuery.trim().length > 0) {
-                        return Tr.tr('No matches for "%1"').arg(list.searchQuery.trim())
-                    }
                     if (list.statusFilter === "done") return Tr.tr("Nothing completed yet")
                     if (list.statusFilter === "active") return Tr.tr("All caught up!")
                     return list.emptyStateText

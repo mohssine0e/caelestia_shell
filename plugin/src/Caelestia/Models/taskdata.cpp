@@ -292,17 +292,6 @@ void TaskData::setIcon(const QString& icon) {
     emit iconChanged();
 }
 
-QString TaskData::category() const {
-    return m_category;
-}
-
-void TaskData::setCategory(const QString& category) {
-    if (m_category == category)
-        return;
-    m_category = category;
-    emit categoryChanged();
-}
-
 QString TaskData::link() const {
     return m_link;
 }
@@ -455,7 +444,6 @@ QJsonObject TaskData::toJson() const {
     obj[u"done"_s] = m_done;
     obj[u"type"_s] = m_type;
     obj[u"icon"_s] = m_icon.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(m_icon);
-    obj[u"category"_s] = m_category;
     obj[u"link"_s] = m_link;
     obj[u"streak"_s] = m_streak;
     obj[u"bestStreak"_s] = m_bestStreak;
@@ -477,7 +465,6 @@ TaskData* TaskData::fromJson(const QJsonObject& obj, QObject* parent) {
     task->setType(obj[u"type"_s].toString());
     const auto icon = obj[u"icon"_s];
     task->setIcon(icon.isString() ? icon.toString() : QString());
-    task->setCategory(obj[u"category"_s].toString());
     task->setLink(obj[u"link"_s].toString());
     task->setStreak(obj[u"streak"_s].toInt(0));
     task->setBestStreak(obj[u"bestStreak"_s].toInt(0));

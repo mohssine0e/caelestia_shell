@@ -165,27 +165,21 @@ when no text field has focus.
 
 Capture syntax works in every capture and rename field:
 
-- `@45` sets a minutes estimate.
-- `#work` sets the category (first token starting with a letter, lowercased) and is removed
-  from the title.
 - `!https://…` or a bare URL sets a link; `https://` is added when no scheme is given.
 
-`/` focuses capture. `P` pins the selected task, `F2` renames it, `Enter` or `Space` toggles
-it, and the arrow keys move through task headers, subtasks and nested children (`Right` to
-drill in, `Left` or `Esc` to retract a level). Rows support copy, open link, edit, add
-subtask and a two-click delete. Parents derive their completion from their subtasks, and
-their minutes chip shows the sum. The Daily page adds build/avoid habits with per-day
-completion, a current streak flame and a best-streak trophy; the habit day rolls over at
-02:00 rather than midnight. The Tasks page also has a grouped daily-focus scratchpad.
+`/` focuses capture. `F2` renames the selected row, `Enter` or `Space` toggles it, and the
+arrow keys move through task headers, subtasks and nested children (`Right` to drill in,
+`Left` or `Esc` to retract a level). Rows support copy, open link, edit, add subtask and a
+two-click delete. Parents derive their completion from their subtasks. The Daily page adds
+build/avoid habits with per-day completion, a current streak flame and a best-streak
+trophy; the habit day rolls over at 02:00 rather than midnight. The Tasks page also has a
+grouped daily-focus scratchpad.
 
-Clicking a task's minutes chip starts a focus session linked to that task. `FocusTimer`
-divides the estimate into 35-minute work phases and shows `35m/2h`-style progress; the chip
-is highlighted while linked and toggles play/pause on a second click. `Super+J` or the clock
-popout opens the timer HUD, which offers Work 35m, Break 5m and stopwatch, `+/-1` minute
-adjustment, and a draggable pill card. While a work timer runs the shell enables
-do-not-disturb and suppresses suspend and hibernate; a phase completion wakes the display,
-plays a chime, and sends a critical notification before preparing the next break or work
-phase. Timer state is not persisted across a shell restart.
+`Super+J` or the clock popout opens the timer HUD, which offers Work 35m, Break 5m and
+stopwatch, `+/-1` minute adjustment, and a draggable pill card. While a work timer runs the
+shell enables do-not-disturb and suppresses suspend and hibernate; a phase completion wakes
+the display, plays a chime, and sends a critical notification before preparing the next
+break or work phase. Timer state is not persisted across a shell restart.
 
 ## Notes
 
