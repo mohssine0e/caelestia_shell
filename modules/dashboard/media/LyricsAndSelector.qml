@@ -90,6 +90,19 @@ Item {
                 }
             }
 
+            StyledText {
+                Layout.fillWidth: true
+                Layout.maximumWidth: mainCol.width
+                visible: text.length > 0
+                text: LyricsSource.unisonCredit || LyricsSource.sourceLabel
+                textFormat: LyricsSource.unisonCredit ? Text.StyledText : Text.PlainText
+                font: Tokens.font.label.small
+                color: Colours.palette.m3onSurfaceVariant
+                linkColor: Colours.palette.m3primary
+                elide: Text.ElideRight
+                onLinkActivated: link => Qt.openUrlExternally(link)
+            }
+
             // Divider
             Rectangle {
                 Layout.fillWidth: true

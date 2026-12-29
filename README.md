@@ -131,21 +131,34 @@ screen; `playerctl` is the fallback when no shell player is active.
 ## Media and lyrics
 
 Lyrics are fetched per track and shared by the desktop lyrics overlay and the dashboard
-media tab. Two providers run side by side, and the timed result wins:
+media tab. The first matching word-timed result takes priority over line-only lyrics.
 
-- Better Lyrics, trying TTML first and QQ/QRC second (an API key unlocks uncached
+- For Aeri playback, Better Lyrics first checks the local `ytm-rs/lyrics_cache` in
+  the XDG data directory. It uses the song metadata in `ytm-rs/history.db` read-only
+  to distinguish album recordings from video thumbnails. It checks once more after
+  five seconds if Aeri is still loading timings.
+- For any MPRIS player, including Brave and Spotify, `scripts/rich_lyrics.py` checks
+  [Unison](https://github.com/better-lyrics/unison) for TTML or enhanced LRC, then
+  NetEase for YRC. The lookup sends song and artist metadata and uses the runtime to
+  check matches. It needs no Aeri installation or API key. Existing line-only lyrics
+  stay visible while the desktop looks for better timing.
+- The regular lookup tries Better Lyrics TTML and QQ/QRC (an API key unlocks uncached
   queries), with LRCLIB underneath using AI metadata guesses to bridge naming differences
   and a web plain-lyrics fallback.
 - The C++ backend, whose Auto chain is local `.lrc` files, then LRCLIB, then NetEase Cloud
   Music. The backend can be pinned from nexus settings.
 
 Local lyrics are read from `paths.lyricsDir` (default `~/Music/Lyrics`). Requests are
-debounced so one track change makes one request, results for a stale track are discarded,
+debounced, results for a stale track are discarded,
 and answers are cached persistently by metadata so skipping back is instant.
 
-The desktop overlay shows the current line and the next, with a rolling transition on line
-changes and an immediate sync on seeks. During instrumentals, intros and unsynced tracks it
-shows a small dancing-notes indicator instead. Timing offset is per track: `+/-50 ms` fine
+The desktop overlay staggers the previous, current and upcoming lines as playback advances.
+For word timings, the `LyricsRenderer` component caches shaped glyphs and uses a shader to
+light the sung strokes. Timed syllables control the sweep within a word, including pauses.
+Longer notes gradually gain emphasis. Letters move independently where the script allows it. Arabic stays
+joined. The overlay uses the QML word sweep on software rendering or older plugins. With
+translation enabled, the translation moves with its original line. Instrumentals, long intros
+and unsynced tracks show dancing notes. Timing offset is per track: `+/-50 ms` fine
 buttons, a `+/-5 s` slider snapped to 50 ms, coarse `+/-2 s` buttons once the offset passes
 5 s, a signed millisecond readout and a reset. Speed-labelled tracks (slowed, sped up,
 nightcore) get an automatic timing scale unless you lock one.
