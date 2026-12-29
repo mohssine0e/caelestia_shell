@@ -22,7 +22,7 @@ void VisualiserBars::advance(qreal dt) {
     // dt is in seconds (from FrameAnimation.frameTime), convert to ms
     const qreal dtMs = dt * 1000.0;
     const qreal tau = m_animationDuration / 3.0;
-    const qreal alpha = 1.0 - std::exp(-dtMs / tau);
+    const qreal alpha = tau > 0 ? 1.0 - std::exp(-dtMs / tau) : 1.0;
 
     bool allSettled = true;
 
@@ -75,7 +75,7 @@ void VisualiserBars::drawSide(QPainter* painter, bool rightSide) {
     const qsizetype barCount = std::max<qsizetype>(1, static_cast<qsizetype>(std::floor((sideWidth + barSpacing) / (barWidth + barSpacing))));
     const qreal slotWidth = barCount > 1 ? (sideWidth - barWidth) / static_cast<qreal>(barCount - 1) : 0;
     const qreal sideOffset = rightSide ? w - sideWidth : 0;
-    const qreal maxBarHeight = h * 0.4;
+    const qreal maxBarHeight = h;
 
     for (qsizetype i = 0; i < barCount; ++i) {
         // Interpolate the Cava samples instead of stretching a small set of bars apart.
@@ -120,21 +120,41 @@ void VisualiserBars::drawSide(QPainter* painter, bool rightSide) {
 }
 
 QVector<double> VisualiserBars::values() const {
-    return m_targetValues;
+    return m_values;
 }
 
 void VisualiserBars::setValues(const QVector<double>& values) {
-    m_targetValues = values;
+    if (values == m_values)
+        return;
+    m_values = values;
+    updateTargets();
+    emit valuesChanged();
+}
 
-    if (m_displayValues.size() != values.size())
-        m_displayValues.resize(values.size(), 0.0);
+void VisualiserBars::setCompression(qreal value) {
+    value = std::max(0.0, value);
+    if (m_compression == value)
+        return;
+    m_compression = value;
+    updateTargets();
+    emit compressionChanged();
+}
 
-    if (m_settled) {
-        m_settled = false;
+void VisualiserBars::updateTargets() {
+    // Reuse the same storage for each sample batch. Compress before interpolation.
+    m_targetValues.resize(m_values.size());
+    for (qsizetype i = 0; i < m_values.size(); ++i) {
+        const double value = std::max(0.0, m_values.at(i));
+        m_targetValues[i] = value / (1.0 + value * m_compression);
+    }
+    m_displayValues.resize(m_values.size(), 0.0);
+    const bool settled = m_values.isEmpty();
+    if (settled)
+        update();
+    if (settled != m_settled) {
+        m_settled = settled;
         emit settledChanged();
     }
-
-    emit valuesChanged();
 }
 
 bool VisualiserBars::settled() const {
