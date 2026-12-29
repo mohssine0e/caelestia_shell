@@ -10,6 +10,9 @@ qml_module(caelestia-models
         notifgroupindex.cpp
         notifpopups.cpp
         notifstore.cpp
+        taskdata.cpp
+        tasklistmodel.cpp
+        taskstore.cpp
     LIBRARIES
         caelestia-util
         caelestia-config

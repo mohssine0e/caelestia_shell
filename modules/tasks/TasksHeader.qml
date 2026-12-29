@@ -2,10 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Models
 import qs.components
 import qs.components.controls
 import qs.components.containers
@@ -83,7 +83,7 @@ Item {
                 borderWidth: 1
                 placeholderText: root.activePage === "daily" ? (root.habitType === "avoid" ? Tr.tr("Avoid a habit  ·  #health") : Tr.tr("Add a habit  ·  #health")) : Tr.tr("Capture a task  ·  #work  !link")
                 onAccepted: {
-                    if (TitleParse.hasTitle(text)) {
+                    if (TaskStore.hasTitle(text)) {
                         root.captureAccepted(text);
                         clear();
                     }
@@ -157,7 +157,7 @@ Item {
 
             Layout.fillWidth: true
 
-            readonly property var parsed: TitleParse.parseCapturePrefix(captureField.text)
+            readonly property var parsed: TaskStore.previewCapture(captureField.text)
             readonly property bool hasParsed: captureField.text.length > 0 && ((parsed.category || "") !== "" || (parsed.link || "") !== "")
 
             visible: hasParsed

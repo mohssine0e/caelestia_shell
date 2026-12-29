@@ -227,7 +227,7 @@ FocusScope {
                     fill: (habitListLoader.item?.doneCount ?? 0) > 0 ? 1 : 0
                 }
                 StyledText {
-                    text: Tr.tr("%1 / %2 today").arg(habitListLoader.item?.doneCount ?? 0).arg(habitListLoader.item?.tasks.length ?? 0)
+                    text: Tr.tr("%1 / %2 today").arg(habitListLoader.item?.doneCount ?? 0).arg(habitListLoader.item?.totalCount ?? 0)
                     font: Tokens.font.label.medium
                     color: Colours.palette.m3onSurfaceVariant
                 }

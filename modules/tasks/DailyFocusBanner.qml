@@ -480,7 +480,12 @@ StyledRect {
                     renderType: TextEdit.NativeRendering
 
                     Component.onCompleted: {
-                        root.syncEditorText()
+                        // At this point scratchpadLoader.item is not set yet,
+                        // so root.syncEditorText() would no-op. Seed directly.
+                        const g = root.findGroup(root.activeNoteId)
+                        root.isSyncing = true
+                        text = (g && g.note) ? g.note : ""
+                        root.isSyncing = false
                     }
 
                     StyledText {

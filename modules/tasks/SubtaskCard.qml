@@ -3,10 +3,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Models
 import qs.components
 import qs.components.controls
 import qs.services
@@ -14,9 +14,9 @@ import qs.services
 Item {
     id: root
 
-    required property var taskData
+    required property TaskData taskData
     required property int taskIndex
-    required property var subtaskData
+    required property SubtaskData subtaskData
     required property int subtaskIndex
     required property string subtaskId
     required property bool isEditing
@@ -46,11 +46,11 @@ Item {
 
     property var nav: null
     readonly property bool effectiveExpanded:
-        root.nav ? (root.nav.expandedSubtasks[`${root.taskData?.todoId}/${root.subtaskId}`] ?? false) : root.expanded
+        root.nav ? (root.nav.expandedSubtasks[`${root.taskData ? root.taskData.todoId : ""}/${root.subtaskId}`] ?? false) : root.expanded
 
     function setExpanded(v) {
-        if (root.nav)
-            root.nav.setSubExpanded(root.taskData?.todoId ?? "", root.subtaskId, v)
+        if (root.nav && root.taskData)
+            root.nav.setSubExpanded(root.taskData.todoId, root.subtaskId, v)
         else
             root.expanded = v
     }
@@ -66,11 +66,11 @@ Item {
     signal nestedEditingStarted(string nestedId)
     signal nestedEditingCancelled()
 
-    readonly property var nestedChildren: root.subtaskData?.children ?? []
+    readonly property int nestedChildCount: root.subtaskData ? root.subtaskData.childCount : 0
 
-    readonly property bool effectiveHasChildren: root.hasChildren || root.nestedChildren.length > 0 || root.addingChild
+    readonly property bool effectiveHasChildren: root.hasChildren || root.nestedChildCount > 0 || root.addingChild
     readonly property int visibleChildCount:
-        (root.effectiveHasChildren && root.effectiveExpanded) ? Math.max(root.nestedChildren.length, root.addingChild ? 1 : 0) : 0
+        (root.effectiveHasChildren && root.effectiveExpanded) ? Math.max(root.nestedChildCount, root.addingChild ? 1 : 0) : 0
 
     readonly property var tree: QtObject {
         readonly property real lineWidth: 2
@@ -98,10 +98,10 @@ Item {
     signal editingCancelled()
     signal selectionRequested(int taskIdx, int subIdx)
 
-    readonly property bool isDone: root.subtaskData?.done ?? false
-    readonly property string title: root.subtaskData?.title ?? ""
-    readonly property int streak: root.subtaskData?.streak ?? 0
-    readonly property int bestStreak: root.subtaskData?.bestStreak ?? 0
+    readonly property bool isDone: root.subtaskData ? root.subtaskData.done : false
+    readonly property string title: root.subtaskData ? root.subtaskData.title : ""
+    readonly property int streak: root.subtaskData ? root.subtaskData.streak : 0
+    readonly property int bestStreak: root.subtaskData ? root.subtaskData.bestStreak : 0
 
     // Same colour ramp as TaskCard, so parent and child read as one system.
     readonly property color streakColor: Colours.streakColour(root.streak)
@@ -112,12 +112,12 @@ Item {
         root.addingChild = false
     }
 
-    readonly property string editId: `${root.taskData.todoId}__${root.subtaskId}`
+    readonly property string editId: `${root.taskData ? root.taskData.todoId : ""}__${root.subtaskId}`
     readonly property string editPrefill: (function() {
         // Round-trips title + link through a rename; only the
         // pieces that actually exist are appended.
         const parts = [root.title]
-        const link = root.subtaskData?.link || ""
+        const link = root.subtaskData ? (root.subtaskData.link || "") : ""
         if (link) parts.push("!" + link)
         return parts.join(" ")
     })()
@@ -265,7 +265,7 @@ Item {
                             if (commitInProgress || !root.isEditing) return
                             commitInProgress = true
                             focus = false
-                            if (TitleParse.hasTitle(text))
+                            if (TaskStore.hasTitle(text))
                                 root.renameRequested(root.taskIndex, root.subtaskIndex, text)
                             else {
                                 text = root.editPrefill
@@ -390,8 +390,8 @@ Item {
                         type: IconButton.Text
                         font: Tokens.font.icon.small
                         icon: "link"
-                        visible: (root.subtaskData?.link ?? "") !== ""
-                        onClicked: Qt.openUrlExternally(root.subtaskData?.link ?? "")
+                        visible: root.subtaskData && root.subtaskData.link !== ""
+                        onClicked: Qt.openUrlExternally(root.subtaskData ? root.subtaskData.link : "")
                     }
 
                     IconButton {
@@ -444,14 +444,14 @@ Item {
 
             Repeater {
                 id: nestedRepeater
-                model: (root.effectiveHasChildren && (root.effectiveExpanded || root.wasEverExpanded)) ? root.nestedChildren : 0
+                model: (root.effectiveHasChildren && (root.effectiveExpanded || root.wasEverExpanded)) ? root.nestedChildCount : 0
 
                 delegate: NestedSubtaskCard {
-                    required property var modelData
                     required property int index
 
+                    readonly property var nested: root.subtaskData ? root.subtaskData.childAt(index) : null
                     Layout.fillWidth: true
-                    nestedData: modelData
+                    nestedData: nested
                     nestedIndex: index
                     parentSubtaskData: root.subtaskData
                     parentSubtaskId: root.subtaskId
@@ -462,7 +462,7 @@ Item {
                     showStreak: root.showStreak
                     isSelected: root.isSelected && root.selectedNestedIndex === index
 
-                    isEditing: root.editingNestedId === (modelData?.id ?? "")
+                    isEditing: root.editingNestedId === (nested ? nested.id : "")
                     isFirst: index === 0
                     isLast: index === nestedRepeater.count - 1
                     tree: root.tree
@@ -524,7 +524,7 @@ Item {
 
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                if (TitleParse.hasTitle(text)) {
+                                if (TaskStore.hasTitle(text)) {
                                     root.addChildRequested(root.taskIndex, root.subtaskIndex, text)
                                     clear()
                                 }

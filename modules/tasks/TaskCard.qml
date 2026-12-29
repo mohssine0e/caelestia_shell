@@ -7,10 +7,10 @@ import QtQuick
 import QtQuick.Controls as QC
 import QtQuick.Layouts
 import Quickshell
-import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Models
 import qs.components
 import qs.components.controls
 import qs.services
@@ -43,7 +43,7 @@ Item {
     id: root
 
     // ── Required Properties ─────────────────────────────────────
-    required property var taskData
+    required property TaskData taskData
     required property int taskIndex
     required property bool isEditing
         required property bool isSelected
@@ -59,7 +59,7 @@ Item {
     // recycling — no local state to leak through reuseItems).
     required property var nav
     readonly property bool expanded:
-        root.nav.expandedTasks[root.taskData.todoId] ?? false
+        root.nav ? (root.nav.expandedTasks[root.taskData.todoId] ?? false) : false
     required property int nSub
     required property int dSub
     required property real prog
@@ -74,8 +74,8 @@ Item {
 
 
     property string icon: ""
-    readonly property int streak: root.taskData?.streak ?? 0
-    readonly property int bestStreak: root.taskData?.bestStreak ?? 0
+    readonly property int streak: root.taskData ? root.taskData.streak : 0
+    readonly property int bestStreak: root.taskData ? root.taskData.bestStreak : 0
 
     // Turned off while ListView recycles this card so Behaviors don't
     // replay colour/width animations when it is reused for another task.
@@ -122,12 +122,11 @@ Item {
     implicitHeight: rowBg.implicitHeight
 
     // ── Internal State ──────────────────────────────────────────
-    readonly property string taskId: root.taskData?.todoId ?? ""
-    readonly property string taskTitle: root.taskData?.title ?? ""
-    readonly property bool taskDone: root.taskData?.done ?? false
+    readonly property string taskId: root.taskData ? root.taskData.todoId : ""
+    readonly property string taskTitle: root.taskData ? root.taskData.title : ""
+    readonly property bool taskDone: root.taskData ? root.taskData.done : false
     readonly property bool taskPartial: root.dSub > 0 && root.dSub < root.nSub
-    readonly property var subtasks: root.taskData?.subtasks ?? []
-    readonly property var emptySub: ({ id: "", title: "", done: false })
+    readonly property int subtaskCount: root.taskData ? root.taskData.subCount : 0
 
     // Read-only accessor used by TaskList's key handler (Right drill-in).
     // Returns null for collapsed/virtualized rows — callers guard for that.
@@ -136,10 +135,8 @@ Item {
     }
 
     function setExpanded(v) {
-        if (root.nav)
-            root.nav.setTaskExpanded(root.taskData?.todoId ?? "", v)
-        else
-            root.expanded = v
+        if (root.nav && root.taskData)
+            root.nav.setTaskExpanded(root.taskData.todoId, v)
     }
 
     // One colour binding shared by the streak icon + number
@@ -151,9 +148,9 @@ Item {
         // Round-trips title + #category + link through a rename:
         // only the pieces that actually exist are appended.
         const parts = [root.taskTitle]
-        const cat = root.taskData?.category || ""
+        const cat = root.taskData ? (root.taskData.category || "") : ""
         if (cat) parts.push("#" + cat)
-        const link = root.taskData?.link || ""
+        const link = root.taskData ? (root.taskData.link || "") : ""
         if (link) parts.push("!" + link)
         return parts.join(" ")
     })()
@@ -370,7 +367,7 @@ Item {
                                 return
                             commitInProgress = true
                             focus = false   // ← release focus BEFORE emitting
-                            if (TitleParse.hasTitle(text))
+                            if (TaskStore.hasTitle(text))
                                 root.renameRequested(root.taskIndex, text)
                             else {
                                 text = root.editPrefill
@@ -529,8 +526,8 @@ Item {
                         type: IconButton.Text
                         font: Tokens.font.icon.small
                         icon: "link"
-                        visible: (root.taskData?.link ?? "") !== ""
-                        onClicked: Qt.openUrlExternally(root.taskData?.link ?? "")
+                        visible: root.taskData && root.taskData.link !== ""
+                        onClicked: Qt.openUrlExternally(root.taskData ? root.taskData.link : "")
                     }
 
                     IconButton {
@@ -581,26 +578,18 @@ Item {
                     // Integer model + lazy: subtasks are created on first expand and
                     // kept alive while visible (collapsing is instant 0ms via ColumnLayout visibility).
                     // When pooled/recycled by ListView, wasEverExpanded resets to release memory.
-                    model: (root.expanded || root.wasEverExpanded) ? root.subtasks.length : 0
+                    model: (root.expanded || root.wasEverExpanded) ? root.subtaskCount : 0
                     delegate: SubtaskCard {
                         required property int index
 
-                        readonly property var sub: root.subtasks[index] ?? root.emptySub
-
-                        // ── Nested progress, computed inline from sub.children ──
-                        readonly property int _nNested: sub.children ? sub.children.length : 0
-                        readonly property int _dNested: {
-                            if (!sub.children) return 0
-                            var d = 0
-                            for (var i = 0; i < sub.children.length; i++)
-                                if (sub.children[i].done) d++
-                            return d
-                        }
+                        readonly property var sub: root.taskData ? root.taskData.subtaskAt(index) : null
+                        readonly property int _nNested: sub ? sub.childCount : 0
+                        readonly property int _dNested: sub ? sub.doneChildCount : 0
                         taskData: root.taskData
                         taskIndex: root.taskIndex
                         subtaskData: sub
                         subtaskIndex: index
-                        subtaskId: sub.id ?? ""
+                        subtaskId: sub ? sub.id : ""
 
 
                         isHabitList: root.isHabitList
@@ -610,13 +599,13 @@ Item {
                         nSubNested: _nNested
                         dSubNested: _dNested
 
-                        isEditing: root.editingSubId === `${root.taskId}__${sub.id}`
+                        isEditing: root.editingSubId === `${root.taskId}__${sub ? sub.id : ""}`
                         isSelected: root.isSelected && root.selectedSubtaskIndex === index
                         nav: root.nav
 
                         isFirst: index === 0
                         isLast: index === subRepeater.count - 1
-                        hasChildren: (sub.children?.length ?? 0) > 0
+                        hasChildren: sub ? sub.hasChildren : false
                         depth: 1
                         editingNestedId: root.editingSubId
                         selectedNestedIndex: (root.isSelected && root.selectedSubtaskIndex === index) ? root.selectedNestedIndex : -1
@@ -707,7 +696,7 @@ Item {
 
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                    if (TitleParse.hasTitle(text)) {
+                                    if (TaskStore.hasTitle(text)) {
                                         root.addSubtaskRequested(root.taskIndex, text)
                                         clear()
                                     }

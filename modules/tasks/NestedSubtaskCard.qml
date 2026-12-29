@@ -3,10 +3,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import "TitleParse.js" as TitleParse
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Models
 import qs.components
 import qs.components.controls
 import qs.services
@@ -14,9 +14,9 @@ import qs.services
 Item {
     id: root
 
-    required property var nestedData
+    required property SubtaskData nestedData
     required property int nestedIndex
-    required property var parentSubtaskData
+    required property SubtaskData parentSubtaskData
     required property string parentSubtaskId
     required property int taskIndex
     required property int subtaskIndex
@@ -45,10 +45,10 @@ Item {
     // Where this row's content starts (same formula as the parent).
     readonly property real contentStartX: treeSpineX + tree.elbowLength + tree.contentGap
 
-        readonly property bool isDone: root.nestedData?.done ?? false
-    readonly property string nestedId: root.nestedData?.id ?? ""
-    readonly property int streak: root.nestedData?.streak ?? 0
-    readonly property int bestStreak: root.nestedData?.bestStreak ?? 0
+        readonly property bool isDone: root.nestedData ? root.nestedData.done : false
+    readonly property string nestedId: root.nestedData ? root.nestedData.id : ""
+    readonly property int streak: root.nestedData ? root.nestedData.streak : 0
+    readonly property int bestStreak: root.nestedData ? root.nestedData.bestStreak : 0
 
     readonly property color streakColor: Colours.streakColour(root.streak)
     readonly property color bestStreakColor:
@@ -56,14 +56,14 @@ Item {
     readonly property string editPrefill: (function() {
         // Round-trips title + link through a rename; only the
         // pieces that actually exist are appended.
-        const parts = [root.nestedData?.title ?? ""]
-        const link = root.nestedData?.link || ""
+        const parts = [root.nestedData ? root.nestedData.title : ""]
+        const link = root.nestedData ? (root.nestedData.link || "") : ""
         if (link) parts.push("!" + link)
         return parts.join(" ")
     })()
 
     function commitRename(text) {
-        if (!TitleParse.hasTitle(text)) {
+        if (!TaskStore.hasTitle(text)) {
             root.editingCancelled()
             return
         }
@@ -136,7 +136,7 @@ Item {
         StyledText {
             visible: !root.isEditing
             Layout.fillWidth: true
-            text: root.nestedData?.title ?? ""
+            text: root.nestedData ? root.nestedData.title : ""
             font: Tokens.font.body.medium
             // Fixed two-line clamp at every state, so selecting a row does not
             // change its height and shift the tree below it.
@@ -253,7 +253,7 @@ Item {
                 icon: copyTimer.running ? "inventory" : "content_copy"
                 visible: root.isSelected
                 onClicked: {
-                    Quickshell.clipboardText = root.nestedData?.title ?? ""
+                    Quickshell.clipboardText = root.nestedData ? root.nestedData.title : ""
                     copyTimer.restart()
                 }
             }
@@ -263,8 +263,8 @@ Item {
                 type: IconButton.Text
                 font: Tokens.font.icon.small
                 icon: "link"
-                visible: (root.nestedData?.link ?? "") !== ""
-                onClicked: Qt.openUrlExternally(root.nestedData?.link ?? "")
+                visible: root.nestedData && root.nestedData.link !== ""
+                onClicked: Qt.openUrlExternally(root.nestedData ? root.nestedData.link : "")
             }
 
             IconButton {
