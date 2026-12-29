@@ -51,7 +51,7 @@ Item {
                     layer.enabled: true
                     layer.effect: MultiEffect {
                         shadowEnabled: true
-                        shadowColor: Colours.palette.m3primary
+                        shadowColor: root.noteColor
                         shadowOpacity: 0.65
                         shadowBlur: 0.5
                     }

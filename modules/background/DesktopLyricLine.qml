@@ -21,8 +21,8 @@ Item {
     readonly property bool timed: words.length > 0
     readonly property string family: "IBM Plex Sans Arabic"
     readonly property int textSize: Logic.isArabic(line?.text) ? 27 : 28
-    readonly property color accent: "white"
-    readonly property color ink: "white"
+    required property color accent
+    required property color ink
     readonly property bool nativeReady: nativeLine.item?.ready ?? false
     readonly property bool fallback: timed && !nativeReady
 
@@ -35,7 +35,20 @@ Item {
         active: root.timed && root.renderer?.status === Component.Ready
         sourceComponent: active ? root.renderer : null
         visible: root.nativeReady
+        // Older renderers output white glyphs. Tint those until the native
+        // shader supports both palette colors directly.
+        readonly property bool supportsPalette: !!item && "accentColor" in item
+        layer.enabled: visible && !supportsPalette
+        layer.effect: MultiEffect {
+            colorization: 1
+            colorizationColor: root.now < root.line?.time ? root.ink : root.accent
+            autoPaddingEnabled: false
+        }
         onLoaded: {
+            if (supportsPalette) {
+                item.accentColor = Qt.binding(() => root.accent);
+                item.baseColor = Qt.binding(() => root.ink);
+            }
             item.words = Qt.binding(() => root.words);
             item.pixelSize = Qt.binding(() => root.textSize);
             item.lineEnd = Qt.binding(() => root.lineEnd);
@@ -63,7 +76,7 @@ Item {
         renderType: Text.CurveRendering
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        color: root.accent
+        color: root.now < root.line?.time ? root.ink : root.accent
     }
 
     Text {

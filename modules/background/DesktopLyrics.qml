@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.services
@@ -20,6 +21,10 @@ Item {
     readonly property bool musicVisualizerEnabled: root.screenState?.musicVisualizerEnabled ?? true
     readonly property string playback: LyricsSource.playback
     readonly property string status: LyricsSource.status
+    // Follow the desktop clock's contrast choice, including its wallpaper inversion.
+    readonly property bool useContainers: (Colours.mode === ColoursImpl.Light) !== Config.background.desktopClock.invertColors
+    readonly property color sungColor: useContainers ? Colours.palette.primaryContainer : Colours.palette.primary
+    readonly property color previewColor: useContainers ? Colours.palette.secondaryContainer : Colours.palette.secondary
 
     // A tiled or fullscreen window on this monitor covers the desktop.
     readonly property bool covered: {
@@ -212,6 +217,8 @@ Item {
             }
 
             renderer: root.nativeLine
+            accent: root.sungColor
+            ink: root.previewColor
             width: root.width
             line: root.lines[lineIndex] ?? null
             lineEnd: line ? LyricsSource.lineEndForIndex(lineIndex) : NaN
@@ -233,7 +240,7 @@ Item {
         anchors.bottom: parent.bottom
         text: LyricsSource.unisonCredit
         textFormat: Text.StyledText
-        color: "white"
+        color: root.previewColor
         linkColor: color
         opacity: 0.72
         font.pixelSize: 12
@@ -245,7 +252,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         text: qsTr("Loading lyrics…")
-        color: Colours.palette.m3onSurfaceVariant
+        color: root.previewColor
     }
 
     DancingNotes {
@@ -253,6 +260,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         running: visible && root.lyricsShown && root.playback === "playing"
+        noteColor: root.sungColor
         noteSize: 18
     }
 }
