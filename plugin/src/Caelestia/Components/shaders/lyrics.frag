@@ -22,17 +22,27 @@ void main() {
     vec2 lo = bounds.xy + 0.5 * texel;
     vec2 hi = bounds.zw - 0.5 * texel;
     float ink = texture(atlas, clamp(uv, lo, hi)).a;
-    float alpha = ink * mix(0.30, 1.0, reveal(0.0));
+    float lit = reveal(0.0);
+    float alpha = ink * mix(0.30, 1.0, lit);
     float halo = 0.0;
-    if (sweep.w > 0.5) {
-        // Binomial approximation of a Gaussian with a contracting radius.
+    // Skip the entire blur ahead of the sweep. The reveal varies only in
+    // X, so a dark column needs no samples. Keep the full kernel on lit ink.
+    if (sweep.w > 0.5 && sweep.x - sweep.w * abs(sweep.y) < 1.0) {
         const float weight[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
+        vec2 stepUV = texel * (0.5 * sweep.w);
         for (int i = 0; i < 5; ++i) {
-            for (int j = 0; j < 5; ++j) {
-                vec2 offset = vec2(i - 2, j - 2) * (0.5 * sweep.w);
-                vec2 sampleUV = clamp(uv + offset * texel, lo, hi);
-                halo += weight[i] * weight[j] * texture(atlas, sampleUV).a * reveal(offset.x);
-            }
+            float dx = float(i - 2);
+            float column = i == 2 ? lit : reveal(dx * 0.5 * sweep.w);
+            if (column <= 0.0)
+                continue;
+            vec2 center = uv + vec2(dx * stepUV.x, 0.0);
+            vec2 dy = vec2(0.0, stepUV.y);
+            float mid = i == 2 ? ink : texture(atlas, clamp(center, lo, hi)).a;
+            float inner = texture(atlas, clamp(center - dy, lo, hi)).a
+                        + texture(atlas, clamp(center + dy, lo, hi)).a;
+            float outer = texture(atlas, clamp(center - 2.0 * dy, lo, hi)).a
+                        + texture(atlas, clamp(center + 2.0 * dy, lo, hi)).a;
+            halo += weight[i] * column * (outer + 4.0 * inner + 6.0 * mid);
         }
         alpha += (1.0 - alpha) * halo * (0.5 / 256.0) * smoothstep(0.5, 3.0, sweep.w);
     }
