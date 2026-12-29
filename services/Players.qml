@@ -45,6 +45,19 @@ Singleton {
         player.stop();
     }
 
+    // Super+Shift+End dismisses the source. Browser players share an application
+    // with unrelated tabs, so end only the media session there.
+    function endSource(player: MprisPlayer): void {
+        if (!player)
+            return;
+        const source = [player.dbusName, player.desktopEntry, player.identity].join(" ");
+        const browser = /brave|chrom(e|ium)|firefox|librewolf|vivaldi|opera|msedge|microsoft-edge|zen-browser/i.test(source);
+        if (player.canQuit && !browser && (isPlaying(player) || hasTrack(player)))
+            player.quit();
+        else
+            root.stop(player);
+    }
+
     // Chat apps expose voice messages and calls as media players. Do not treat them as music.
     function isIgnored(player: MprisPlayer): bool {
         if (!player)
@@ -219,6 +232,14 @@ Singleton {
         name: "mediaStop"
         description: "Stop media playback"
         onPressed: root.stop(root.active)
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "mediaEndSource"
+        description: "End the active media source"
+        onPressed: root.endSource(root.active)
     }
 
     InternalIpc.Handler {

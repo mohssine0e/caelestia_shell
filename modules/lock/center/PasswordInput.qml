@@ -151,12 +151,12 @@ StyledRect {
             Hypr.dispatch("global caelestia:refreshDevices");
         }
 
-        // Direct media shortcut handling on lockscreen (SUPER+END for play/pause, SUPER+SHIFT+END for stop - only these two)
+        // Mirror the two global End shortcuts when the lockscreen receives them directly.
         if (event.modifiers & Qt.MetaModifier) {
             if (event.key === Qt.Key_End) {
                 if (event.modifiers & Qt.ShiftModifier) {
                     if (Players.active)
-                        Players.stop(Players.active);
+                        Players.endSource(Players.active);
                     else
                         Quickshell.execDetached(["playerctl", "stop"]);
                 } else {
