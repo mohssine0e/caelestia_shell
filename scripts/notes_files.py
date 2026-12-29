@@ -367,6 +367,150 @@ def save(payload: dict[str, Any]) -> dict[str, Any]:
     return read_response(entry['id'])
 
 
+def _write_rewritten(entry: dict[str, Any], path: Path, current: str, old_body: str,
+                     body: str, message: str = 'Lesson updated.') -> dict[str, Any]:
+    body = normalize_markdown(body).strip()
+    if not body:
+        raise RuntimeError('The AI returned an empty lesson.')
+    missing = _missing_from_lesson(old_body, body)
+    if missing:
+        raise RuntimeError('The AI changed or removed existing lesson content ('
+                           + '; '.join(missing[:3]) + '). The lesson was not saved.')
+    match = META.match(current)
+    prefix = current[:match.end()] if match else ''
+    new_text = prefix + body
+    if not new_text.endswith('\n'):
+        new_text += '\n'
+    if len(new_text) > MAX_FILE:
+        raise ValueError('Lesson is too large.')
+    if new_text == current:
+        return {'success': True, 'message': 'No changes needed.', **read_response(entry['id'])}
+    atomic_write(path, new_text)
+    return {'success': True, 'message': message, **read_response(entry['id'])}
+
+
+def apply_rewrite(payload: dict[str, Any]) -> dict[str, Any]:
+    entry, path, current = find(str(payload.get('id') or payload.get('lesson_id') or ''))
+    if payload.get('revision') and payload['revision'] != digest(current):
+        raise ValueError('The lesson changed since you opened it. Reload before saving.')
+    content = str(payload.get('content') or '').strip()
+    if not content:
+        raise ValueError('The rewrite is empty.')
+    return _write_rewritten(entry, path, current, body_of(current).strip(), content)
+
+
+def _progress(current: int, total: int) -> None:
+    sys.stderr.write(json.dumps({'progress': {'current': current, 'total': total}}) + '\n')
+    sys.stderr.flush()
+
+
+def propose_rewrite(payload: dict[str, Any]) -> dict[str, Any]:
+    entry, _path, current = find(str(payload.get('id') or payload.get('lesson_id') or ''))
+    if payload.get('revision') and payload['revision'] != digest(current):
+        raise ValueError('The lesson changed since you opened it. Reload before saving.')
+    scope = str(payload.get('scope') or 'lesson').strip().lower()
+    instruction = re.sub(r'\s+', ' ', str(payload.get('instruction') or '')).strip()
+    if not instruction:
+        raise ValueError('Describe the change first.')
+    if scope not in ('lesson', 'topic'):
+        raise ValueError('Unknown rewrite scope.')
+    example_block = ''
+    examp = _style_examples(entry['course'], entry['id'], 1, 1200)
+    if examp:
+        example_block = ('\n\nSTYLE EXAMPLE (match this Markdown style, do not copy its facts):\n'
+                         + examp[0]['markdown'])
+    topic = str(entry.get('topic') or '').casefold()
+    if scope == 'topic':
+        lessons_in_topic = [item for item in lessons()
+                            if str(item.get('topic') or '').casefold() == topic]
+        if len(lessons_in_topic) > 12:
+            raise ValueError('This topic has too many lessons to rewrite at once.')
+        candidates: list[tuple[dict[str, Any], str, str]] = []
+        for item in lessons_in_topic:
+            try:
+                full = Path(item['path']).read_text(encoding='utf-8')
+            except OSError:
+                continue
+            old_body = body_of(full).strip()
+            if old_body:
+                candidates.append((item, full, old_body))
+        if not candidates:
+            raise RuntimeError('No lessons in this topic could be rewritten.')
+        files: list[dict[str, str]] = []
+        for index, (item, full, old_body) in enumerate(candidates, 1):
+            _progress(index, len(candidates))
+            raw = (f'TARGET LESSON: {item["title"]}\n\n{old_body[:9000]}'
+                   f'{example_block}\n\nINSTRUCTION:\n{instruction[:2000]}')
+            body = _preserving_answer(REWRITE_INSTRUCTION_PROMPT, raw, old_body)
+            files.append({'id': item['id'], 'title': item['title'],
+                          'content': body, 'previous': full})
+        selected = next((f for f in files if f['id'] == entry['id']), files[0])
+        return {'success': True, 'scope': 'topic', 'lesson_id': entry['id'],
+                'content': selected['content'], 'files': files}
+    old_body = body_of(current).strip()
+    raw = (f'TARGET LESSON: {entry["title"]}\n\n{old_body[:9000]}'
+           f'{example_block}\n\nINSTRUCTION:\n{instruction[:2000]}')
+    body = _preserving_answer(REWRITE_INSTRUCTION_PROMPT, raw, old_body)
+    return {'success': True, 'scope': 'lesson', 'lesson_id': entry['id'],
+            'content': body, 'previous': current}
+
+
+def apply_rewrite_many(payload: dict[str, Any]) -> dict[str, Any]:
+    files = payload.get('files')
+    if not isinstance(files, list) or not files:
+        raise ValueError('No rewrites to apply.')
+    updated = 0
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        entry, path, current = find(str(item.get('id') or ''))
+        content = str(item.get('content') or '').strip()
+        if not content:
+            continue
+        old_body = body_of(current).strip()
+        body = normalize_markdown(content).strip()
+        missing = _missing_from_lesson(old_body, body)
+        if missing:
+            raise RuntimeError('The AI changed or removed existing lesson content ('
+                               + '; '.join(missing[:3]) + '). The lesson was not saved.')
+        match = META.match(current)
+        prefix = current[:match.end()] if match else ''
+        new_text = prefix + body
+        if not new_text.endswith('\n'):
+            new_text += '\n'
+        if len(new_text) > MAX_FILE:
+            raise ValueError('Lesson is too large.')
+        if new_text != current:
+            atomic_write(path, new_text)
+            updated += 1
+    current_id = str(payload.get('id') or '').strip()
+    result = read_response(current_id) if current_id else {'success': True}
+    result['message'] = f'Rewrote {updated} lesson(s).' if updated else 'No changes needed.'
+    return result
+
+
+def restore_rewrites(payload: dict[str, Any]) -> dict[str, Any]:
+    files = payload.get('files')
+    if not isinstance(files, list) or not files:
+        raise ValueError('No changes to undo.')
+    restored = 0
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        _entry, path, _current = find(str(item.get('id') or ''))
+        content = str(item.get('content') or '')
+        if not content:
+            continue
+        if len(content) > MAX_FILE:
+            raise ValueError('Lesson is too large.')
+        atomic_write(path, content if content.endswith('\n') else content + '\n')
+        restored += 1
+    current_id = str(payload.get('id') or '').strip()
+    result = read_response(current_id) if current_id else {'success': True}
+    result['message'] = 'Change undone.' if restored else 'No changes to undo.'
+    return result
+
+
 def create_course(payload: dict[str, Any]) -> dict[str, Any]:
     title = re.sub(r'\s+', ' ', str(payload.get('title') or '')).strip()
     if not title:
@@ -671,9 +815,253 @@ def dismiss(payload: dict[str, Any]) -> dict[str, Any]:
     return {'success': True, 'dismissed': path.stem}
 
 
+LESSON_STYLE = """
+Markdown style rules for all lesson text and notes you write:
+- Put one blank line after every heading.
+- Put one blank line before and after every list, blockquote, and fenced block.
+- Start each `##` section with one short paragraph that explains the idea, then use bullets or subsections for key points.
+- Start key bullets with a bold term: `- **Term**: short explanation.`
+- Use `###` for subtopics. Do not nest lists deeper than one level.
+- Do not repeat the lesson title as a heading.
+- Use fenced blocks with a language for commands and code. Keep commands, flags, paths, and code exact.
+- Use a fenced ```diagram block for flows, and a fenced ```toolcard block with JSON for a short list of useful commands, when they help.
+- Use `> **Watch out:** ...` for traps and common mistakes.
+- Keep every fact from the source. Style is not filler. Do not invent facts.
+- Write only the parts the source covers. If the source is part 1, write only part 1.
+"""
+
+HEADING_RE = re.compile(r'^(#{1,6})\s+\S')
+LIST_RE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+')
+FENCE_RE = re.compile(r'^\s*```')
+QUOTE_RE = re.compile(r'^\s*>')
+
+
+def normalize_markdown(text: str) -> str:
+    """Normalize blank lines around blocks. Keep fenced block content exact."""
+    text = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
+    prefix = ''
+    match = META.match(text)
+    if match:
+        prefix = text[:match.end()]
+        text = text[match.end():]
+    lines = text.split('\n')
+    out: list[str] = []
+    in_fence = False
+
+    def blank() -> None:
+        if out and out[-1] != '':
+            out.append('')
+
+    def next_nonblank(start: int) -> str:
+        for j in range(start, len(lines)):
+            if lines[j].strip():
+                return lines[j]
+        return ''
+
+    for i, raw_line in enumerate(lines):
+        if in_fence:
+            out.append(raw_line)
+            if FENCE_RE.match(raw_line):
+                in_fence = False
+                if next_nonblank(i + 1):
+                    blank()
+            continue
+        line = raw_line.rstrip()
+        if not line:
+            blank()
+            continue
+        if FENCE_RE.match(line):
+            blank()
+            out.append(line)
+            in_fence = True
+            continue
+        if HEADING_RE.match(line):
+            blank()
+            out.append(line)
+            following = next_nonblank(i + 1)
+            if following and not (HEADING_RE.match(following) or QUOTE_RE.match(following) or FENCE_RE.match(following)):
+                blank()
+            continue
+        if QUOTE_RE.match(line):
+            if out and not QUOTE_RE.match(out[-1]):
+                blank()
+            out.append(line)
+            following = next_nonblank(i + 1)
+            if following and not QUOTE_RE.match(following):
+                blank()
+            continue
+        if LIST_RE.match(line):
+            if out and out[-1] != '' and not LIST_RE.match(out[-1]) and not re.match(r'^\s+\S', out[-1]):
+                blank()
+            out.append(line)
+            following = next_nonblank(i + 1)
+            if following and not LIST_RE.match(following) and not re.match(r'^\s+\S', following) and not FENCE_RE.match(following):
+                blank()
+            continue
+        out.append(line)
+    while out and out[-1] == '':
+        out.pop()
+    body = '\n'.join(out)
+    return prefix + body + ('\n' if body else '')
+
+
+def _headings_only(text: str) -> list[str]:
+    result: list[str] = []
+    in_fence = False
+    for line in str(text or '').splitlines():
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = re.match(r'^(#{1,6})\s+(.+?)\s*#*\s*$', line)
+        if match:
+            result.append(match.group(2).strip())
+    return result
+
+
+def _fenced_blocks(text: str) -> list[tuple[str, str]]:
+    blocks: list[tuple[str, str]] = []
+    in_fence = False
+    lang = ''
+    buf: list[str] = []
+    for line in str(text or '').splitlines():
+        if FENCE_RE.match(line):
+            if in_fence:
+                blocks.append((lang.casefold(), '\n'.join(buf).strip()))
+                in_fence = False
+                lang = ''
+                buf = []
+            else:
+                in_fence = True
+                lang = line.strip()[3:].strip()
+            continue
+        if in_fence:
+            buf.append(line)
+    return blocks
+
+
+def _missing_from_lesson(old_body: str, new_body: str) -> list[str]:
+    """Return old headings and fenced blocks that are absent from the new body."""
+    missing: list[str] = []
+    new_headings = {item.casefold() for item in _headings_only(new_body)}
+    for heading in _headings_only(old_body):
+        if heading.casefold() not in new_headings:
+            missing.append(f'heading "{heading}"')
+    new_blocks = _fenced_blocks(new_body)
+    for lang, content in _fenced_blocks(old_body):
+        if content and (lang, content) not in new_blocks:
+            missing.append(f'```{lang} block')
+    return missing
+
+
+def _empty_sections(text: str) -> list[str]:
+    """Return level-2+ headings that have no content before the next heading."""
+    empty: list[str] = []
+    current: str | None = None
+    has_content = False
+    in_fence = False
+    for line in str(text or '').splitlines():
+        if FENCE_RE.match(line):
+            if in_fence:
+                in_fence = False
+            else:
+                has_content = True
+                in_fence = True
+            continue
+        if in_fence:
+            continue
+        if line.lstrip().startswith('#'):
+            match = re.match(r'^(#{1,6})\s+(.+?)\s*#*\s*$', line)
+            if match:
+                if current and not has_content:
+                    empty.append(current)
+                current = match.group(2).strip() if len(match.group(1)) >= 2 else None
+                has_content = False
+                continue
+        if line.strip():
+            has_content = True
+    if current and not has_content:
+        empty.append(current)
+    return empty
+
+
+def _trim_example(body: str, max_chars: int) -> str:
+    if len(body) <= max_chars:
+        return body
+    cut = body[:max_chars]
+    newline = cut.rfind('\n')
+    if newline > 0:
+        cut = cut[:newline]
+    fences = [match.start() for match in re.finditer(r'(?m)^```', cut)]
+    if len(fences) % 2:
+        cut = cut[:fences[-1]].rstrip()
+    return cut
+
+
+def _style_examples(course_id: str = '', exclude_id: str = '', limit: int = 2,
+                    max_chars: int = 1500) -> list[dict[str, str]]:
+    """Pick short, well-structured lesson bodies as Markdown style examples."""
+    candidates: list[tuple[int, str, str, str]] = []
+    for item in lessons():
+        if exclude_id and item['id'] == exclude_id:
+            continue
+        try:
+            body = body_of(Path(item['path']).read_text(encoding='utf-8')).strip()
+        except OSError:
+            continue
+        if not body:
+            continue
+        score = 0
+        if '```' in body:
+            score += 3
+        for marker in ('```diagram', '```toolcard', '> **'):
+            if marker in body:
+                score += 2
+        if re.search(r'^## ', body, re.M):
+            score += 2
+        if re.search(r'^- \*\*', body, re.M):
+            score += 1
+        if course_id and item['course'] == course_id:
+            score += 4
+        candidates.append((score, item['id'], item['title'], _trim_example(body, max_chars)))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    return [{'title': title, 'markdown': body}
+            for _score, _id, title, body in candidates[:limit]]
+
+
+def _preserving_answer(prompt: str, raw: str, old_body: str) -> str:
+    """Run the AI, normalize its Markdown, and keep old headings and blocks."""
+    def ask(text: str) -> str:
+        answer, _provider = _run_provider(text, raw)
+        return normalize_markdown(META.sub('', answer.strip(), count=1).strip())
+
+    body = ask(prompt)
+    missing = _missing_from_lesson(old_body, body)
+    if missing:
+        retry = (prompt + '\n\nCORRECTION: Your previous answer removed existing content. '
+                 'Return the full lesson Markdown again. Keep every existing heading and every '
+                 'fenced block exactly. Missing: ' + '; '.join(missing[:8]))
+        body = ask(retry)
+        missing = _missing_from_lesson(old_body, body)
+        if missing:
+            raise RuntimeError('The AI changed or removed existing lesson content ('
+                               + '; '.join(missing[:3]) + '). The lesson was not saved.')
+    if not body:
+        raise RuntimeError('The AI returned an empty lesson.')
+    return body
+
+
+REWRITE_PROMPT = """
+You rewrite one Markdown lesson for a private notes app.
+Return only the complete rewritten lesson body in Markdown. No front matter, no commentary, no JSON.
+Keep every existing heading and every fenced code, diagram, or toolcard block exactly.
+Keep every fact. You may improve structure, wording, and formatting.
+""" + LESSON_STYLE
+
 ORGANIZE_PROMPT = """
-You organize a private developer notes inbox. You get one new capture and the
-current course and lesson list. Decide where the capture belongs.
+You organize a private developer notes inbox. You get one new capture, the
+current course and lesson list, and style_examples. Decide where the capture belongs.
 Return one strict JSON object and no other text:
 {
   "edits": [
@@ -697,8 +1085,9 @@ Rules:
 - Keep the language of the capture (English, French, Arabic, Darija...).
 - Do not invent facts. Do not add filler.
 - If the capture is noise, spam or has no useful content, return {"edits": []}.
+- Follow the Markdown style in style_examples when you write lesson or note Markdown.
 - Return at most 3 edits.
-"""
+""" + LESSON_STYLE
 
 
 def _parse_edits(answer: str) -> list[dict[str, Any]]:
@@ -757,8 +1146,8 @@ def _lesson_text(course_id: str, course_name: str, lesson_title: str, markdown: 
     name_slug = slug(lesson_title) or 'lesson'
     filename = f'{index:02d}-{name_slug}.md'
     lesson_id = f'{course_id}-{name_slug}'
-    body = markdown.strip()
-    if not body.startswith('#'):
+    body = normalize_markdown(markdown).strip()
+    if not re.match(r'^#\s+\S', body):
         body = f'# {lesson_title}\n\n{body}'
     text = (f'---\nid: {lesson_id}\ntopic: {course_name}\nsubconcept: {lesson_title}\n'
             f'order: {index * 10}\n---\n{body}\n')
@@ -798,6 +1187,7 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
     request = {
         'capture': {'id': capture_id, 'title': capture_entry(path)['title'], 'text': text[:6000]},
         'courses': list(courses.values()),
+        'style_examples': _style_examples(limit=2, max_chars=1500),
     }
     answer, _provider = _run_provider(
         ORGANIZE_PROMPT, json.dumps(request, ensure_ascii=False, indent=2))
@@ -806,8 +1196,8 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
     for edit in edits:
         action = str(edit.get('action') or 'append')
         reason = re.sub(r'\s+', ' ', str(edit.get('reason') or '')).strip()[:160]
-        markdown = str(edit.get('markdown') or '').strip()
-        if not markdown and action != 'append':
+        markdown = normalize_markdown(str(edit.get('markdown') or ''))
+        if not markdown.strip() and action != 'append':
             continue
         base_meta = {'capture': capture_id, 'reason': reason}
         if action == 'append':
@@ -820,6 +1210,12 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
             block = markdown
             if heading and heading.casefold() != entry['title'].casefold():
                 block = f'## {heading}\n\n{markdown}'
+            block = normalize_markdown(block)
+            if not block.strip():
+                continue
+            empty = _empty_sections(block)
+            if empty:
+                raise ValueError(f'The AI returned an empty section: {empty[0]}')
             new = old.rstrip() + '\n\n' + block + '\n'
             if new == old:
                 continue
@@ -834,6 +1230,9 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
             title = re.sub(r'\s+', ' ', str(edit.get('title') or '')).strip()[:80]
             if not title:
                 continue
+            empty = _empty_sections(markdown)
+            if empty:
+                raise ValueError(f'The AI returned an empty section: {empty[0]}')
             rel, content = _lesson_text(course_id, course_title(ROOT / course_id), title, markdown)
             patch_id = _new_file_patch(f'new-{course_id}-{title}', rel, content,
                                        {**base_meta, 'kind': 'new', 'title': title, 'course': course_id})
@@ -843,6 +1242,9 @@ def organize(payload: dict[str, Any]) -> dict[str, Any]:
             title = re.sub(r'\s+', ' ', str(edit.get('title') or course_name)).strip()[:80]
             if not course_name or not title:
                 continue
+            empty = _empty_sections(markdown)
+            if empty:
+                raise ValueError(f'The AI returned an empty section: {empty[0]}')
             course_id, display = _course_slug_for(course_name)
             rel, content = _lesson_text(course_id, display, title, markdown)
             patch_id = _new_file_patch(f'new-{course_id}-{title}', rel, content,
@@ -910,7 +1312,7 @@ Rules:
 - Do not invent facts. Do not add filler. Do not add a top title heading.
 - If the capture is already clean, return it almost unchanged.
 - Return at most 2000 words.
-"""
+""" + LESSON_STYLE
 
 
 def tidy_capture(payload: dict[str, Any]) -> dict[str, Any]:
@@ -925,8 +1327,8 @@ def tidy_capture(payload: dict[str, Any]) -> dict[str, Any]:
     parsed = _json_answer(answer)
     if not isinstance(parsed, dict):
         raise RuntimeError('The AI answer had an unexpected shape.')
-    markdown = str(parsed.get('markdown') or '').strip()
-    if not markdown:
+    markdown = normalize_markdown(str(parsed.get('markdown') or ''))
+    if not markdown.strip():
         raise RuntimeError('The AI returned no text for this capture.')
     title = re.sub(r'\s+', ' ', str(parsed.get('title') or raw.get('title') or capture_entry(path)['title'])).strip()[:100]
     created = raw.get('created') or now_iso()
@@ -1019,76 +1421,6 @@ def add_link(payload: dict[str, Any]) -> dict[str, Any]:
                             'reason': f'Add related link: {target["subconcept"]}'})
     return {'success': True, 'created': [patch_id],
             'message': 'Link suggestion is ready below. Press Accept to add it.'}
-
-
-INTEGRATE_PROMPT = """
-You integrate missing facts into a Markdown lesson.
-You get the current lesson and a list of Markdown notes (possibly edited by the user).
-Return the full updated lesson body in Markdown, with the notes integrated in the right places.
-Keep the existing structure and wording where possible. Do not add a summary block.
-Return only Markdown, no commentary, no JSON.
-"""
-
-
-FILL_GAPS_PROMPT = """
-You review one lesson in a private notes app and find gaps or useful additions.
-Return one strict JSON object and no other text:
-{"gaps": ["Markdown block to add"]}
-
-Rules:
-- Suggest 3 to 8 additions. Each item is a Markdown block (paragraphs, bullets, code, diagrams).
-- Cover missing facts, deeper or advanced topics, practical examples, and visuals.
-- If the lesson is already complete, suggest related advanced topics or a follow-up lesson idea.
-- Do not repeat content already in the lesson.
-- A diagram must use a fenced ```diagram block.
-- Use the same language as the lesson.
-- Return {"gaps": []} only if there is truly nothing to add.
-"""
-
-def fill_gaps(payload: dict[str, Any]) -> dict[str, Any]:
-    entry, _path, text = find(str(payload.get('id') or payload.get('lesson_id') or ''))
-    body = body_of(text)
-    if not body.strip():
-        return {'success': True, 'gaps': [], 'message': 'This lesson has no text.'}
-    answer, _provider = _run_provider(FILL_GAPS_PROMPT, body.strip()[:12000])
-    data = _json_answer(answer)
-    raw_gaps = data.get('gaps') if isinstance(data, dict) else None
-    gaps = []
-    for item in (raw_gaps or []):
-        cleaned = str(item).strip()
-        if cleaned:
-            gaps.append(cleaned[:4000])
-    gaps = gaps[:8]
-    if not gaps:
-        return {'success': True, 'gaps': [], 'message': 'No gaps found in this lesson.'}
-    return {'success': True, 'gaps': gaps,
-            'message': 'Edit the suggestion, then press Accept to integrate it.'}
-
-
-def integrate_gaps(payload: dict[str, Any]) -> dict[str, Any]:
-    entry, path, current = find(str(payload.get('id') or payload.get('lesson_id') or ''))
-    if payload.get('revision') and payload['revision'] != digest(current):
-        raise ValueError('The lesson changed since you opened it. Reload before saving.')
-    gaps = str(payload.get('gaps') or payload.get('content') or '').strip()
-    if not gaps:
-        raise ValueError('There is nothing to integrate.')
-    body = body_of(current)
-    answer, _provider = _run_provider(
-        INTEGRATE_PROMPT,
-        f'CURRENT LESSON:\n{body.strip()[:12000]}\n\nMISSING FACTS TO INTEGRATE (edited by user):\n{gaps[:8000]}')
-    updated_body = answer.strip()
-    updated_body = META.sub('', updated_body, count=1).strip()
-    if not updated_body:
-        raise RuntimeError('The AI returned an empty lesson.')
-    match = META.match(current)
-    prefix = current[:match.end()] if match else ''
-    new_text = prefix + updated_body
-    if not new_text.endswith('\n'):
-        new_text += '\n'
-    if new_text == current:
-        return {'success': True, 'message': 'No changes needed.', 'revision': digest(current)}
-    atomic_write(path, new_text)
-    return read_response(entry['id'])
 
 
 CARDS_PROMPT = """
@@ -1258,16 +1590,27 @@ def quiz_result(payload: dict[str, Any]) -> dict[str, Any]:
             'stats': stats, 'message': f'Quiz score saved: {right} of {right + wrong} right.'}
 
 
+REWRITE_INSTRUCTION_PROMPT = """
+You edit one Markdown lesson for a private notes app, following the user's INSTRUCTION.
+Return only the complete edited lesson body in Markdown. No front matter, no commentary, no JSON.
+You get one TARGET LESSON, the user's INSTRUCTION, and optional STYLE EXAMPLE.
+Rules:
+- Follow the instruction exactly. Change only what the instruction asks to change. Never edit other lessons.
+- Keep every existing heading and every fenced code, diagram, or toolcard block exactly.
+- Do not invent facts. If the instruction asks for a rewrite (more readable, better structure), keep the same facts and the same sections.
+- If the instruction asks to add content, add only correct facts in the same language.
+- Use the language of the lesson, unless the instruction asks for another language.
+""" + LESSON_STYLE
+
 ASK_LESSON_PROMPT = """
 You answer a question about one topic in a private notes app.
 You get several lessons from that topic. Use only the lesson text below.
+You only answer questions. Never rewrite, restyle, shorten, translate, or edit a lesson. Never return a full lesson.
+If the user asks you to change or add to a lesson, do not do it. Say briefly to use the Rewrite button, and answer only any question part.
 Return one strict JSON object and no other text:
-{"answer": "Direct answer in Markdown", "covered": true, "addition": ""}
-
+{"answer": "Direct answer in Markdown"}
 Rules:
-- answer: direct answer. Markdown allowed. If the user asks to rewrite the lesson, return the rewritten lesson here. If the user asks to add notes, explain where and how they should be integrated.
-- covered: true if the answer is already covered by the lessons; false if it adds new information.
-- addition: if covered is false, write the notes to add in Markdown. If the user asks to add notes, put those notes here. Otherwise empty string.
+- answer: direct, concise answer in Markdown.
 - If the lessons do not cover the question, say so clearly in answer and do not guess.
 - Use the language of the question.
 """
@@ -1305,16 +1648,11 @@ def ask_lesson(payload: dict[str, Any]) -> dict[str, Any]:
     data = _json_answer(answer)
     if isinstance(data, dict) and data.get('answer'):
         answer_text = str(data.get('answer') or '').strip()
-        covered = bool(data.get('covered', True))
-        addition = str(data.get('addition') or '').strip()
     else:
         answer_text = answer.strip()
-        covered = True
-        addition = ''
     if not answer_text:
         raise RuntimeError('The AI returned an empty answer.')
-    return {'success': True, 'answer': answer_text, 'covered': covered,
-            'addition': addition, 'lesson_id': entry['id'],
+    return {'success': True, 'answer': answer_text, 'lesson_id': entry['id'],
             'topic': entry.get('topic') or ''}
 
 
@@ -1380,7 +1718,7 @@ Rules:
 - Put commands and code in fenced blocks with a language.
 - Do not invent facts. Do not add a top title heading.
 - Use the main language of the captures.
-"""
+""" + LESSON_STYLE
 
 
 def merge_captures(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1403,8 +1741,8 @@ def merge_captures(payload: dict[str, Any]) -> dict[str, Any]:
     parsed = _json_answer(answer)
     if not isinstance(parsed, dict):
         raise RuntimeError('The AI answer had an unexpected shape.')
-    markdown = str(parsed.get('markdown') or '').strip()
-    if not markdown:
+    markdown = normalize_markdown(str(parsed.get('markdown') or ''))
+    if not markdown.strip():
         raise RuntimeError('The AI returned no merged text.')
     first = find_capture(ids[0])
     current = first.read_text(encoding='utf-8')
@@ -1440,8 +1778,10 @@ ACTIONS = {
     'tidy': tidy_capture,
     'suggest-links': suggest_links,
     'add-link': add_link,
-    'fill-gaps': fill_gaps,
-    'integrate-gaps': integrate_gaps,
+    'propose-rewrite': propose_rewrite,
+    'apply-rewrite': apply_rewrite,
+    'apply-rewrite-many': apply_rewrite_many,
+    'restore-rewrites': restore_rewrites,
     'cards': study_cards,
     'quiz': quiz,
     'quiz-more': more_quiz,

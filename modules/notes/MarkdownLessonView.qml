@@ -27,13 +27,6 @@ Rectangle {
     signal patchAcceptRequested(string patchId)
     signal patchDismissRequested(string patchId)
     property var pendingEdits: []
-    property bool fillGapsOpen: false
-    property bool fillGapsBusy: false
-    property var fillGapsCards: []
-    property int fillGapsIndex: 0
-    property int fillGapsPendingIndex: -1
-    property bool fillGapsEditing: false
-    property string fillGapsText: ""
     property int reviewIndex: 0
     readonly property int reviewCount: root.pendingEdits.length
     readonly property var reviewItem: root.reviewCount > 0
@@ -107,21 +100,28 @@ Rectangle {
     property var _selectionPending: null
     property var _selectionProcessPayload: ({})
     property string actionNote: ""
+    property string undoContent: ""
+    property string pendingUndo: ""
+    property bool undoing: false
     onActionNoteChanged: {
         if (root.actionNote)
             noticeTimer.restart();
         else
             noticeTimer.stop();
     }
-    property var studyCards: []
-    property bool cardsBusy: false
-    property int cardRevealed: -1
     property bool askOpen: false
     property string askQuestion: ""
     property string askAnswer: ""
-    property string askAddition: ""
-    property bool askCovered: true
     property bool askBusy: false
+    property bool rewriteOpen: false
+    property bool rewriteBusy: false
+    property string rewriteScope: "lesson"
+    property string rewriteInstruction: ""
+    property string rewritePreview: ""
+    property string rewriteProgress: ""
+    property var rewriteFiles: []
+    property var pendingUndoFiles: []
+    property var undoFiles: []
     property bool quizOpen: false
     property var quizCards: []
     property var quizStats: ({})
@@ -145,10 +145,12 @@ Rectangle {
         property bool running: false
         property bool active: false
         property bool danger: false
+        property bool iconOnly: false
+        property bool vibrating: false
         readonly property color tint: danger ? Colours.palette.m3error
             : active ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
         signal triggered()
-        implicitWidth: actionRow.implicitWidth + 12
+        implicitWidth: action.iconOnly ? 30 : actionRow.implicitWidth + 12
         implicitHeight: 28
         opacity: enabled ? 1 : 0.38
         Behavior on opacity { NumberAnimation { duration: 120 } }
@@ -162,10 +164,23 @@ Rectangle {
             Behavior on color { ColorAnimation { duration: 120 } }
         }
 
+        SequentialAnimation {
+            running: action.vibrating
+            loops: Animation.Infinite
+            NumberAnimation { target: actionShake; property: "x"; to: -1.5; duration: 45 }
+            NumberAnimation { target: actionShake; property: "x"; to: 1.5; duration: 90 }
+            NumberAnimation { target: actionShake; property: "x"; to: 0; duration: 45 }
+        }
+        onVibratingChanged: if (!action.vibrating) actionShake.x = 0
+
         Row {
             id: actionRow
             anchors.centerIn: parent
             spacing: 5
+            transform: Translate {
+                id: actionShake
+                x: 0
+            }
             Item {
                 visible: !!action.actionIcon || action.running
                 width: 16
@@ -187,6 +202,7 @@ Rectangle {
             }
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: !action.iconOnly
                 text: action.label
                 color: action.tint
                 font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 12,
@@ -223,6 +239,46 @@ Rectangle {
         horizontalPadding: 7
         verticalPadding: 3
         defaultRadius: Tokens.rounding.small
+    }
+
+    component ScopeOption: Rectangle {
+        id: option
+        required property string optionLabel
+        required property string optionIcon
+        property bool selected: false
+        signal triggered()
+        implicitWidth: optionRow.implicitWidth + 18
+        implicitHeight: 24
+        radius: height / 2
+        color: option.selected ? Qt.alpha(Colours.palette.m3primary, 0.2)
+            : optionHover.hovered ? Qt.alpha(Colours.palette.m3onSurface, 0.07) : "transparent"
+        border.width: 1
+        border.color: option.selected ? Qt.alpha(Colours.palette.m3primary, 0.55) : "transparent"
+        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on border.color { ColorAnimation { duration: 140 } }
+        Row {
+            id: optionRow
+            anchors.centerIn: parent
+            spacing: 5
+            MaterialIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                text: option.optionIcon
+                color: option.selected ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                fontStyle: Tokens.font.icon.size(13).build()
+            }
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: option.optionLabel
+                color: option.selected ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                font: Qt.font({ family: Tokens.font.label.small.family, pixelSize: 12,
+                    weight: option.selected ? Font.DemiBold : Font.Normal })
+            }
+        }
+        HoverHandler { id: optionHover }
+        TapHandler {
+            enabled: !root.rewriteBusy
+            onTapped: option.triggered()
+        }
     }
 
     function run(action, fields = ({})): void {
@@ -267,94 +323,88 @@ Rectangle {
             root.askOpen = false;
         if (except !== "quiz")
             root.quizOpen = false;
-    }
-
-    function runFillGaps(): void {
-        if (root.busy) return;
-        root.fillGapsOpen = true;
-        root.fillGapsBusy = true;
-        root.fillGapsCards = [];
-        root.fillGapsIndex = 0;
-        root.fillGapsEditing = false;
-        root.fillGapsText = "";
-        root.askOpen = false;
-        root.quizOpen = false;
-        root.actionNote = "";
-        root.run("fill-gaps");
-    }
-
-    function currentFillGap(): string {
-        if (root.fillGapsEditing)
-            return root.fillGapsText;
-        if (root.fillGapsCards.length === 0)
-            return "";
-        return String(root.fillGapsCards[root.fillGapsIndex] || "");
-    }
-
-    function acceptFillGaps(): void {
-        if (root.busy) return;
-        root.fillGapsPendingIndex = root.fillGapsIndex;
-        const text = root.fillGapsEditing ? root.fillGapsText : currentFillGap();
-        if (root.fillGapsEditing) {
-            const cards = root.fillGapsCards.slice();
-            cards[root.fillGapsIndex] = root.fillGapsText;
-            root.fillGapsCards = cards;
-            root.fillGapsEditing = false;
-        }
-        root.run("integrate-gaps", { gaps: text, revision: root.revision });
-    }
-
-    function dismissFillGap(): void {
-        const cards = (root.fillGapsCards || []).slice();
-        if (cards.length === 0) {
-            root.fillGapsOpen = false;
-            root.fillGapsText = "";
-            root.fillGapsEditing = false;
-            return;
-        }
-        cards.splice(root.fillGapsIndex, 1);
-        root.fillGapsCards = cards;
-        root.fillGapsEditing = false;
-        root.fillGapsText = "";
-        if (cards.length === 0) {
-            root.fillGapsOpen = false;
-        } else {
-            if (root.fillGapsIndex >= cards.length)
-                root.fillGapsIndex = cards.length - 1;
-            root.fillGapsOpen = true;
-        }
-    }
-
-    function nextFillGap(): void {
-        if (root.fillGapsIndex + 1 < root.fillGapsCards.length) {
-            root.fillGapsIndex += 1;
-            root.fillGapsEditing = false;
-            root.fillGapsText = "";
-        }
-    }
-
-    function prevFillGap(): void {
-        if (root.fillGapsIndex > 0) {
-            root.fillGapsIndex -= 1;
-            root.fillGapsEditing = false;
-            root.fillGapsText = "";
-        }
+        if (except !== "rewrite")
+            root.rewriteOpen = false;
     }
 
     function openAsk(): void {
-        root.fillGapsOpen = false;
         root.closePanels("ask");
         root.askOpen = true;
         Qt.callLater(() => askInput.forceActiveFocus());
     }
 
-    function askLesson(): void {
-        if (root.busy || !root.askQuestion.trim()) return;
-        root.askBusy = true;
+    function resetAskAnswer(): void {
         root.askAnswer = "";
-        root.askAddition = "";
-        root.askCovered = true;
+    }
+
+    function askLesson(): void {
+        if (root.busy || root.askBusy || !root.askQuestion.trim()) return;
+        root.askBusy = true;
+        root.resetAskAnswer();
         root.run("ask-lesson", { question: root.askQuestion.trim() });
+    }
+
+    function openRewrite(): void {
+        if (root.busy) return;
+        root.closePanels("rewrite");
+        root.rewriteOpen = true;
+        Qt.callLater(() => rewriteInput.forceActiveFocus());
+    }
+
+    function resetRewrite(): void {
+        root.rewritePreview = "";
+        root.rewriteFiles = [];
+        root.rewriteProgress = "";
+        root.rewriteBusy = false;
+    }
+
+    function setRewriteScope(scope): void {
+        if (root.rewriteBusy) return;
+        root.rewriteScope = scope;
+        root.rewritePreview = "";
+        root.rewriteFiles = [];
+        root.rewriteProgress = "";
+    }
+
+    function runRewrite(): void {
+        if (root.busy || root.rewriteBusy || !root.rewriteInstruction.trim()) return;
+        root.rewriteBusy = true;
+        root.rewritePreview = "";
+        root.rewriteFiles = [];
+        root.rewriteProgress = "";
+        root.run("propose-rewrite", {
+            scope: root.rewriteScope,
+            instruction: root.rewriteInstruction.trim(),
+            revision: root.revision
+        });
+    }
+
+    function dismissRewrite(): void {
+        if (root.busy || root.rewriteBusy) return;
+        root.rewritePreview = "";
+        root.rewriteFiles = [];
+    }
+
+    function acceptRewrite(): void {
+        if (root.busy || root.rewriteBusy || !root.rewritePreview) return;
+        root.rewriteBusy = true;
+        if (root.rewriteFiles.length > 0) {
+            root.pendingUndoFiles = root.rewriteFiles.map(item => ({ id: item.id, content: item.previous || "" }));
+            root.run("apply-rewrite-many", { files: root.rewriteFiles.map(item => ({ id: item.id, content: item.content })) });
+        } else {
+            root.pendingUndo = root.rawMarkdown;
+            root.run("apply-rewrite", { content: root.rewritePreview, revision: root.revision });
+        }
+    }
+
+    function undoLastAccept(): void {
+        if (root.busy || root.undoing || (!root.undoContent && root.undoFiles.length === 0)) return;
+        root.undoing = true;
+        root.actionNote = "";
+        if (root.undoFiles.length > 0)
+            root.run("restore-rewrites", { files: root.undoFiles });
+        else
+            root.run("save", { content: root.undoContent, revision: root.revision });
     }
 
     function cardIsWeak(question): bool {
@@ -374,7 +424,6 @@ Rectangle {
 
     function openQuiz(): void {
         if (!root.lessonId || root.busy) return;
-        root.fillGapsOpen = false;
         root.closePanels("quiz");
         root.quizOpen = true;
         root.quizBusy = true;
@@ -515,48 +564,74 @@ Rectangle {
         try {
             const result = JSON.parse(text)
             const action = root.pending.action
-            root.cardsBusy = false
             root.askBusy = false
-            root.fillGapsBusy = false
+            root.rewriteBusy = false
             root.quizBusy = false
             root.quizSaving = false
             if (root.pending.id !== root.lessonId) {
+                root.pendingUndo = ""
+                root.pendingUndoFiles = []
+                root.rewritePreview = ""
+                root.rewriteFiles = []
+                root.rewriteProgress = ""
+                root.undoContent = ""
+                root.undoFiles = []
+                root.undoing = false
                 Qt.callLater(() => root.run("read"))
                 return
             }
             if (!result.success) {
+                root.pendingUndo = ""
+                root.pendingUndoFiles = []
+                root.undoContent = ""
+                root.undoFiles = []
+                root.undoing = false
                 root.errorMessage = result.error || qsTr("Lesson action failed.")
                 return
             }
-                        if (action === "read" || action === "save" || action === "integrate-gaps") {
+            if (action === "read" || action === "save" || action === "apply-rewrite" || action === "apply-rewrite-many" || action === "restore-rewrites") {
                 root.rawMarkdown = result.content || root.rawMarkdown
                 root.revision = result.revision || root.revision
                 root.lessonTitle = result.lesson?.title || root.lessonTitle
-                if (action === "integrate-gaps") {
-                    const idx = root.fillGapsPendingIndex >= 0 ? root.fillGapsPendingIndex : root.fillGapsIndex
-                    const cards = (root.fillGapsCards || []).slice()
-                    if (idx >= 0 && idx < cards.length)
-                        cards.splice(idx, 1)
-                    root.fillGapsCards = cards
-                    root.fillGapsEditing = false
-                    root.fillGapsText = ""
-                    if (cards.length === 0) {
-                        root.fillGapsOpen = false
+                if (action === "apply-rewrite") {
+                    root.undoContent = root.pendingUndo
+                    root.pendingUndo = ""
+                    root.resetRewrite()
+                    root.rewriteOpen = false
+                    root.actionNote = result.message || qsTr("Lesson updated.")
+                    noticeTimer.restart()
+                } else if (action === "apply-rewrite-many") {
+                    root.undoFiles = root.pendingUndoFiles
+                    root.pendingUndoFiles = []
+                    root.pendingUndo = ""
+                    root.resetRewrite()
+                    root.rewriteOpen = false
+                    root.actionNote = result.message || qsTr("Lessons updated.")
+                    noticeTimer.restart()
+                } else if (action === "restore-rewrites") {
+                    root.undoFiles = []
+                    root.undoContent = ""
+                    root.undoing = false
+                    root.actionNote = result.message || qsTr("Change undone.")
+                    noticeTimer.restart()
+                } else if (action === "save") {
+                    root.pendingUndo = ""
+                    if (root.undoing) {
+                        root.undoing = false
+                        root.undoContent = ""
+                        root.actionNote = result.message || qsTr("Change undone.")
+                        noticeTimer.restart()
                     } else {
-                        root.fillGapsIndex = Math.min(idx, cards.length - 1)
-                        root.fillGapsOpen = true
+                        root.undoContent = ""
                     }
-                    root.fillGapsPendingIndex = -1
                 }
                 root.lessonTopic = result.lesson?.topic || root.lessonTopic
                 root.relatedLessonIds = (result.lesson?.related || root.relatedLessonIds.split(", ")).join(", ")
                 root._loadedLessonId = root.lessonId
                 root.editMode = false
-                if (action === "save" || action === "integrate-gaps") {
+                if (action === "save" || action === "apply-rewrite"
+                        || action === "apply-rewrite-many" || action === "restore-rewrites") {
                     root.lessonsChanged()
-                    if (action === "save")
-                        root.fillGapsOpen = false
-                    root.fillGapsText = ""
                 }
             } else if (action === "suggest-links") {
                 root.actionNote = result.message || ""
@@ -585,26 +660,12 @@ Rectangle {
                 root.quizNote = result.message || "";
             } else if (action === "ask-lesson") {
                 root.askAnswer = result.answer || ""
-                root.askCovered = result.covered !== false
-                root.askAddition = result.addition || ""
-            } else if (action === "fill-gaps") {
-                root.fillGapsBusy = false
-                if (result.success) {
-                    const gaps = Array.isArray(result.gaps) ? result.gaps : []
-                    root.fillGapsCards = gaps
-                    root.fillGapsIndex = 0
-                    root.fillGapsEditing = false
-                    root.fillGapsText = ""
-                    if (gaps.length === 0) {
-                        root.fillGapsOpen = false
-                        root.actionNote = result.message || qsTr("No suggestions.")
-                        noticeTimer.restart()
-                    } else {
-                        root.fillGapsOpen = true
-                    }
-                } else {
-                    root.errorMessage = result.error || qsTr("Fill gaps failed.")
-                }
+            } else if (action === "propose-rewrite") {
+                root.rewriteBusy = false
+                root.rewriteProgress = ""
+                root.rewritePreview = result.content || ""
+                root.rewriteFiles = Array.isArray(result.files) ? result.files : []
+                root.rewriteScope = result.scope || root.rewriteScope
             }
         } catch (e) {
             root.errorMessage = qsTr("The lesson backend returned an invalid response.")
@@ -612,15 +673,15 @@ Rectangle {
     }
 
     Timer {
-        id: summaryTimer
-        interval: 60
-        onTriggered: { }
-    }
-
-    Timer {
         id: noticeTimer
-        interval: 3000
-        onTriggered: root.actionNote = ""
+        interval: (root.undoContent || root.undoFiles.length > 0) ? 8000 : 3000
+        onTriggered: {
+            root.actionNote = "";
+            root.undoContent = "";
+            root.undoFiles = [];
+            root.pendingUndo = "";
+            root.undoing = false;
+        }
     }
 
     Process {
@@ -631,6 +692,16 @@ Rectangle {
             stdinEnabled = false
         }
         stdout: StdioCollector { onStreamFinished: root.finish(text) }
+        stderr: SplitParser {
+            onRead: data => {
+                try {
+                    const message = JSON.parse(data.trim())
+                    if (message && message.progress)
+                        root.rewriteProgress = qsTr("Rewriting %1 of %2…")
+                            .arg(message.progress.current).arg(message.progress.total)
+                } catch (e) { }
+            }
+        }
     }
 
     // Split markdown into prose, code, and diagram blocks.
@@ -856,8 +927,16 @@ Rectangle {
         root.actionNote = ""
         root.askOpen = false
         root.askQuestion = ""
-        root.askAnswer = ""
         root.askBusy = false
+        root.resetAskAnswer()
+        root.rewriteOpen = false
+        root.rewriteInstruction = ""
+        root.resetRewrite()
+        root.pendingUndoFiles = []
+        root.undoFiles = []
+        root.undoContent = ""
+        root.pendingUndo = ""
+        root.undoing = false
         root.quizOpen = false
         root.quizCards = []
         root.quizStats = ({})
@@ -868,9 +947,7 @@ Rectangle {
         root.quizBusy = false
         root.quizSaving = false
         root.quizNote = ""
-        root.fillGapsBusy = false
-        root.fillGapsOpen = false
-        root.fillGapsText = ""
+        root.rewriteProgress = ""
         root.reviewIndex = 0
         if (root.lessonId) Qt.callLater(() => root.run("read"))
     }
@@ -1201,169 +1278,6 @@ Rectangle {
             }
         }
 
-        // Link suggestions removed.
-
-        // Fill gaps: one suggestion card at a time.
-        Rectangle {
-            Layout.fillWidth: true
-            visible: root.fillGapsOpen && !root.editMode
-            focus: root.fillGapsOpen
-            onVisibleChanged: if (visible) forceActiveFocus()
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) {
-                    root.dismissFillGap();
-                    event.accepted = true;
-                    return;
-                }
-                if (event.key === Qt.Key_Right) {
-                    root.nextFillGap();
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_Left) {
-                    root.prevFillGap();
-                    event.accepted = true;
-                }
-            }
-            implicitHeight: fillGapsColumn.implicitHeight + 20
-            radius: Tokens.rounding.small
-            color: Colours.palette.m3surfaceContainerLow
-            border.width: 1
-            border.color: Qt.alpha(Colours.palette.m3primary, 0.4)
-            ColumnLayout {
-                id: fillGapsColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 10
-                spacing: 8
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    MaterialIcon {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "auto_awesome"
-                        color: Colours.palette.m3primary
-                        fontStyle: Tokens.font.icon.size(16).build()
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("Fill gaps")
-                        color: Colours.palette.m3onSurface
-                        font: Tokens.font.title.small
-                    }
-                    StyledText {
-                        visible: root.fillGapsCards.length > 0 && !root.fillGapsBusy
-                        text: qsTr("%1 / %2").arg(root.fillGapsIndex + 1).arg(root.fillGapsCards.length)
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.label.small
-                    }
-                    CompactButton {
-                        visible: root.fillGapsIndex > 0 && !root.fillGapsBusy
-                        text: "‹"
-                        onClicked: root.prevFillGap()
-                    }
-                    CompactButton {
-                        visible: root.fillGapsIndex + 1 < root.fillGapsCards.length && !root.fillGapsBusy
-                        text: "›"
-                        onClicked: root.nextFillGap()
-                    }
-                    CompactButton {
-                        text: root.fillGapsEditing ? qsTr("Preview") : qsTr("Edit")
-                        enabled: !root.fillGapsBusy && root.fillGapsCards.length > 0
-                        onClicked: {
-                            if (root.fillGapsEditing) {
-                                const cards = root.fillGapsCards.slice();
-                                cards[root.fillGapsIndex] = root.fillGapsText;
-                                root.fillGapsCards = cards;
-                                root.fillGapsEditing = false;
-                            } else {
-                                root.fillGapsText = String(root.fillGapsCards[root.fillGapsIndex] || "");
-                                root.fillGapsEditing = true;
-                            }
-                        }
-                    }
-                    CompactButton {
-                        text: qsTr("Dismiss")
-                        enabled: !root.busy && !root.fillGapsBusy
-                        onClicked: root.dismissFillGap()
-                    }
-                    CompactButton {
-                        text: root.fillGapsBusy ? qsTr("Working…") : qsTr("Accept")
-                        enabled: !root.busy && !root.fillGapsBusy && root.fillGapsCards.length > 0
-                        onClicked: root.acceptFillGaps()
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.fillGapsBusy
-                    spacing: 8
-                    CircularIndicator {
-                        Layout.alignment: Qt.AlignVCenter
-                        running: root.fillGapsBusy
-                        implicitSize: 16
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("Finding gaps…")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Qt.font({ family: Tokens.font.body.medium.family, pixelSize: root.zoomPx(13),
-                            weight: Tokens.font.body.medium.weight })
-                    }
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    visible: !root.fillGapsBusy && root.fillGapsCards.length > 0
-                    implicitHeight: Math.min(320, Math.max(120, fillGapsContent.implicitHeight + 16))
-                    radius: Tokens.rounding.small
-                    color: Colours.palette.m3surface
-                    border.width: 1
-                    border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
-                    TextEdit {
-                        id: fillGapsContent
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        visible: !root.fillGapsEditing
-                        text: String(root.fillGapsCards[root.fillGapsIndex] || "")
-                        textFormat: TextEdit.MarkdownText
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: TextEdit.Wrap
-                        color: Colours.palette.m3onSurface
-                        font: Qt.font({ family: Tokens.font.body.medium.family, pixelSize: root.zoomPx(15),
-                            weight: Tokens.font.body.medium.weight })
-                    }
-                    Flickable {
-                        id: fillGapsEditFlick
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        visible: root.fillGapsEditing
-                        contentWidth: width
-                        contentHeight: fillGapsEdit.implicitHeight
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        TextEdit {
-                            id: fillGapsEdit
-                            width: fillGapsEditFlick.width
-                            text: root.fillGapsText
-                            color: Colours.palette.m3onSurface
-                            font: Qt.font({ family: Tokens.font.body.medium.family, pixelSize: root.zoomPx(15),
-                                weight: Tokens.font.body.medium.weight })
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            onTextChanged: if (text !== root.fillGapsText) root.fillGapsText = text
-                        }
-                    }
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: !root.fillGapsBusy && root.fillGapsCards.length === 0
-                    text: qsTr("No suggestions.")
-                    color: Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                    wrapMode: Text.Wrap
-                }
-            }
-        }
-
         // Quiz panel.
         Rectangle {
             Layout.fillWidth: true
@@ -1545,7 +1459,7 @@ Rectangle {
         Rectangle {
             id: reviewPanel
             Layout.fillWidth: true
-                                visible: root.pendingEdits.length > 0 && !root.editMode && !root.quizOpen && !root.fillGapsOpen
+            visible: root.pendingEdits.length > 0 && !root.editMode && !root.quizOpen
             implicitHeight: reviewColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
@@ -1574,30 +1488,14 @@ Rectangle {
                         font: Tokens.font.title.small
                     }
                     StyledText {
-                        visible: root.reviewCount > 0 && !root.fillGapsBusy
+                        visible: root.reviewCount > 0
                         text: qsTr("%1 / %2").arg(Math.min(root.reviewIndex, root.reviewCount - 1) + 1).arg(root.reviewCount)
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.label.medium
                     }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.fillGapsBusy
-                    spacing: 8
-                    CircularIndicator {
-                        Layout.alignment: Qt.AlignVCenter
-                        running: root.fillGapsBusy
-                        implicitSize: 16
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("Finding gaps…")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.body.medium
-                    }
-                }
                 Rectangle {
-                    visible: !!root.reviewItem && !root.fillGapsBusy
+                    visible: !!root.reviewItem
                     Layout.fillWidth: true
                     implicitHeight: reviewItemColumn.implicitHeight + 20
                     radius: Tokens.rounding.small
@@ -1655,21 +1553,20 @@ Rectangle {
             }
         }
 
-        // Study cards: shown at the bottom, above the toolbar.
+        // Rewrite panel: change this lesson, one section, or the whole topic.
         Rectangle {
-            id: cardsPanel
+            id: rewritePanel
             Layout.fillWidth: true
-            visible: false
-            implicitHeight: 0
+            visible: root.rewriteOpen && !root.editMode && !root.quizOpen
+            implicitHeight: rewriteColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
             border.width: 1
             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.6)
-            opacity: root.cardsOpen ? 1 : 0
+            opacity: root.rewriteOpen ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 140 } }
-
             ColumnLayout {
-                id: cardsColumn
+                id: rewriteColumn
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -1680,170 +1577,207 @@ Rectangle {
                     spacing: 6
                     MaterialIcon {
                         Layout.alignment: Qt.AlignVCenter
-                        text: "style"
+                        text: "auto_awesome"
                         color: Colours.palette.m3primary
-                        fontStyle: Tokens.font.icon.size(14).build()
+                        fontStyle: Tokens.font.icon.size(15).build()
                     }
                     StyledText {
-                        text: qsTr("Study cards")
+                        text: qsTr("Rewrite")
                         color: Colours.palette.m3onSurface
                         font: Tokens.font.title.small
                     }
-                    StyledText {
-                        visible: root.studyCards.length > 0
-                        text: qsTr("· %1").arg(root.studyCards.length)
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.label.small
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: scopeRow.implicitWidth + 6
+                        implicitHeight: 28
+                        radius: height / 2
+                        color: Colours.palette.m3surface
+                        border.width: 1
+                        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
+                        Row {
+                            id: scopeRow
+                            anchors.centerIn: parent
+                            spacing: 2
+                            ScopeOption {
+                                optionLabel: qsTr("This lesson")
+                                optionIcon: "article"
+                                selected: root.rewriteScope === "lesson"
+                                onTriggered: root.setRewriteScope("lesson")
+                            }
+                            ScopeOption {
+                                optionLabel: qsTr("Whole topic")
+                                optionIcon: "auto_stories"
+                                selected: root.rewriteScope === "topic"
+                                onTriggered: root.setRewriteScope("topic")
+                            }
+                        }
                     }
                     Item { Layout.fillWidth: true }
                     CompactButton {
-                        text: root.cardsBusy ? qsTr("Making…") : qsTr("New cards")
-                        enabled: !root.busy
-                        onClicked: root.reloadCards()
-                    }
-                    CompactButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        type: ButtonBase.Text
                         text: qsTr("Close")
-                        onClicked: root.cardsOpen = false
+                        enabled: !root.rewriteBusy
+                        onClicked: root.rewriteOpen = false
                     }
                 }
-                StyledText {
+                RowLayout {
                     Layout.fillWidth: true
-                    visible: root.cardsBusy && root.studyCards.length === 0
-                    text: qsTr("Making study cards…")
-                    color: Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: root.studyCards.length === 0 && !root.cardsBusy
-                    spacing: 4
-                    MaterialIcon {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: "style"
-                        color: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.6)
-                        fontStyle: Tokens.font.icon.size(24).build()
+                    visible: root.rewriteBusy && !root.rewritePreview
+                    spacing: 8
+                    CircularIndicator {
+                        Layout.alignment: Qt.AlignVCenter
+                        running: root.rewriteBusy
+                        implicitSize: 16
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("No cards yet.")
-                        color: Colours.palette.m3onSurface
-                        font: Tokens.font.label.medium
-                    }
-                    StyledText {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("Press New cards to make study cards for this lesson.")
+                        text: root.rewriteProgress || qsTr("Thinking…")
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.body.small
-                        wrapMode: Text.Wrap
                     }
                 }
                 Flickable {
                     Layout.fillWidth: true
-                    visible: root.studyCards.length > 0
-                    implicitHeight: Math.min(240, cardsList.implicitHeight)
+                    visible: !!root.rewritePreview
+                    implicitHeight: Math.min(200, rewritePreviewText.implicitHeight)
                     contentWidth: width
-                    contentHeight: cardsList.implicitHeight
+                    contentHeight: rewritePreviewText.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    Column {
-                        id: cardsList
+                    TextEdit {
+                        id: rewritePreviewText
                         width: parent.width
-                        spacing: 6
-                        Repeater {
-                            model: root.studyCards
-                            delegate: Rectangle {
-                                id: cardItem
-                                required property var modelData
-                                required property int index
-                                readonly property bool revealed: root.cardRevealed === index
-                                width: cardsList.width
-                                implicitHeight: cardRow.implicitHeight + 16
-                                radius: Tokens.rounding.small
-                                color: cardHover.hovered ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3surface
-                                border.width: 1
-                                border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.45)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                                HoverHandler { id: cardHover }
-                                RowLayout {
-                                    id: cardRow
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 8
-                                    spacing: 8
-                                    Rectangle {
-                                        Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 22
-                                        implicitHeight: 22
-                                        radius: 11
-                                        color: Qt.alpha(Colours.palette.m3primary, 0.14)
-                                        StyledText {
-                                            anchors.centerIn: parent
-                                            text: String(cardItem.index + 1)
-                                            color: Colours.palette.m3primary
-                                            font: Tokens.font.label.small
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 3
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-                                            StyledText {
-                                                Layout.fillWidth: true
-                                                text: cardItem.modelData.q
-                                                color: Colours.palette.m3onSurface
-                                                font: Tokens.font.label.medium
-                                                wrapMode: Text.Wrap
-                                            }
-                                            Rectangle {
-                                                visible: root.cardIsWeak(cardItem.modelData.q)
-                                                implicitWidth: weakLabel.implicitWidth + 10
-                                                implicitHeight: 18
-                                                radius: 9
-                                                color: Qt.alpha(Colours.palette.m3error, 0.14)
-                                                StyledText {
-                                                    id: weakLabel
-                                                    anchors.centerIn: parent
-                                                    text: qsTr("Weak")
-                                                    color: Colours.palette.m3error
-                                                    font: Tokens.font.label.small
-                                                }
-                                            }
-                                        }
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            visible: cardItem.revealed
-                                            text: cardItem.modelData.a
-                                            color: Colours.palette.m3onSurfaceVariant
-                                            font: Tokens.font.body.small
-                                            wrapMode: Text.Wrap
-                                        }
-                                        StyledText {
-                                            Layout.fillWidth: true
-                                            visible: !cardItem.revealed
-                                            text: qsTr("Show answer")
-                                            color: Colours.palette.m3primary
-                                            font: Tokens.font.label.small
-                                        }
-                                    }
+                        text: root.rewritePreview
+                        textFormat: TextEdit.MarkdownText
+                        readOnly: true
+                        selectByMouse: true
+                        color: Colours.palette.m3onSurface
+                        font: Tokens.font.body.small
+                        wrapMode: TextEdit.Wrap
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.rewriteFiles.length > 0
+                    spacing: 3
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: qsTr("Lessons that will change:")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.label.small
+                    }
+                    Flickable {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.min(74, rewriteFileList.implicitHeight)
+                        contentWidth: width
+                        contentHeight: rewriteFileList.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        Column {
+                            id: rewriteFileList
+                            width: parent.width
+                            spacing: 2
+                            Repeater {
+                                model: root.rewriteFiles
+                                delegate: Row {
+                                    id: rewriteFileRow
+                                    required property var modelData
+                                    width: rewriteFileList.width
+                                    spacing: 5
                                     MaterialIcon {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: cardItem.revealed ? "expand_less" : "expand_more"
-                                        color: Colours.palette.m3onSurfaceVariant
-                                        fontStyle: Tokens.font.icon.size(16).build()
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "edit"
+                                        color: Colours.palette.m3primary
+                                        fontStyle: Tokens.font.icon.size(12).build()
                                     }
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.cardRevealed = cardItem.revealed ? -1 : cardItem.index
+                                    StyledText {
+                                        width: parent.width - 19
+                                        text: rewriteFileRow.modelData.title || rewriteFileRow.modelData.id
+                                        color: Colours.palette.m3onSurface
+                                        font: Tokens.font.label.small
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: !!root.rewritePreview
+                    spacing: 6
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: root.rewriteFiles.length > 0
+                            ? qsTr("Apply this rewrite to %1 lessons?").arg(root.rewriteFiles.length)
+                            : qsTr("Apply this rewrite to the lesson?")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.body.small
+                        wrapMode: Text.Wrap
+                    }
+                    CompactButton {
+                        text: qsTr("Dismiss")
+                        type: ButtonBase.Text
+                        enabled: !root.busy && !root.rewriteBusy
+                        onClicked: root.dismissRewrite()
+                    }
+                    CompactButton {
+                        text: root.rewriteBusy ? qsTr("Working…") : qsTr("Accept")
+                        enabled: !root.busy && !root.rewriteBusy
+                        onClicked: root.acceptRewrite()
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Rectangle {
+                        id: rewriteInputBox
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: rewriteInput.height + 12
+                        radius: 7
+                        color: Colours.palette.m3surface
+                        border.width: 1
+                        border.color: rewriteInput.activeFocus ? Colours.palette.m3primary : Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
+                        TextEdit {
+                            id: rewriteInput
+                            x: 9
+                            y: 6
+                            width: parent.width - 18
+                            height: Math.min(54, Math.max(18, contentHeight))
+                            text: root.rewriteInstruction
+                            color: Colours.palette.m3onSurface
+                            font: Tokens.font.body.small
+                            selectByMouse: true
+                            readOnly: root.rewriteBusy
+                            wrapMode: TextEdit.Wrap
+                            clip: true
+                            onTextChanged: if (root.rewriteInstruction !== text) root.rewriteInstruction = text
+                            Keys.onPressed: event => {
+                                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                        && !(event.modifiers & Qt.ShiftModifier)) {
+                                    root.runRewrite();
+                                    event.accepted = true;
+                                }
+                            }
+                        }
+                        StyledText {
+                            x: 9
+                            y: 6
+                            visible: !rewriteInput.text && !rewriteInput.activeFocus
+                            text: root.rewriteScope === "topic"
+                                ? qsTr("What should change in the whole topic?")
+                                : qsTr("What should change? e.g. make this lesson more readable")
+                            color: Colours.palette.m3onSurfaceVariant
+                            font: Tokens.font.body.small
+                        }
+                    }
+                    CompactButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredHeight: rewriteInputBox.height
+                        text: root.rewriteBusy && root.pending.action === "propose-rewrite" ? qsTr("Thinking…") : qsTr("Rewrite")
+                        enabled: !root.busy && !root.rewriteBusy && root.rewriteInstruction.trim().length > 0
+                        onClicked: root.runRewrite()
                     }
                 }
             }
@@ -1853,7 +1787,7 @@ Rectangle {
         Rectangle {
             id: askPanel
             Layout.fillWidth: true
-            visible: root.askOpen && !root.editMode && !root.quizOpen && !root.fillGapsOpen
+            visible: root.askOpen && !root.editMode && !root.quizOpen
             implicitHeight: askColumn.implicitHeight + 20
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
@@ -1897,40 +1831,6 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: !!root.askAddition
-                    spacing: 6
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: qsTr("This answer adds new information not in the lesson.")
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.body.small
-                        wrapMode: Text.Wrap
-                    }
-                    CompactButton {
-                        text: qsTr("Add to lesson")
-                        enabled: !root.busy
-                        onClicked: {
-                            root.run("integrate-gaps", { gaps: root.askAddition, revision: root.revision });
-                            root.askAddition = "";
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: !!root.askAnswer
-                    spacing: 6
-                    CompactButton {
-                        text: qsTr("Use as lesson content")
-                        enabled: !root.busy
-                        onClicked: {
-                            root.editorArea.text = root.askAnswer;
-                            root.editMode = true;
-                            root.askOpen = false;
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
                     spacing: 6
                     Rectangle {
                         Layout.fillWidth: true
@@ -1949,6 +1849,7 @@ Rectangle {
                             color: Colours.palette.m3onSurface
                             font: Tokens.font.body.small
                             selectByMouse: true
+                            readOnly: root.askBusy
                             wrapMode: TextEdit.Wrap
                             clip: true
                             onTextChanged: if (root.askQuestion !== text) root.askQuestion = text
@@ -1971,8 +1872,10 @@ Rectangle {
                     }
                     CompactButton {
                         Layout.alignment: Qt.AlignBottom
-                        text: root.askBusy ? qsTr("Thinking…") : qsTr("Ask")
-                        enabled: !root.busy && root.askQuestion.trim().length > 0
+                        text: root.askBusy
+                            ? (root.pending.action === "ask-lesson" ? qsTr("Thinking…") : qsTr("Working…"))
+                            : qsTr("Ask")
+                        enabled: !root.busy && !root.askBusy && root.askQuestion.trim().length > 0
                         onClicked: root.askLesson()
                     }
                     CompactButton {
@@ -2010,20 +1913,33 @@ Rectangle {
                     font: Tokens.font.body.small
                     wrapMode: Text.WordWrap
                 }
-                StyledText {
+                RowLayout {
                     Layout.fillWidth: true
                     visible: !!root.actionNote
-                    text: root.actionNote
-                    color: Colours.palette.m3primary
-                    font: Tokens.font.label.small
-                    wrapMode: Text.Wrap
+                    spacing: 8
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: root.actionNote
+                        color: Colours.palette.m3primary
+                        font: Tokens.font.label.small
+                        wrapMode: Text.Wrap
+                    }
+                    CompactButton {
+                        visible: (!!root.undoContent || root.undoFiles.length > 0) && !root.errorMessage
+                        text: qsTr("Undo")
+                        type: ButtonBase.Text
+                        enabled: !root.busy && !root.undoing
+                        onClicked: root.undoLastAccept()
+                    }
                 }
             }
         }
 
         Rectangle {
             id: lessonToolbar
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: parent.width
+            implicitWidth: Math.min(toolbarRow.implicitWidth + 16, parent.width)
             implicitHeight: 40
             radius: Tokens.rounding.small
             color: Colours.palette.m3surfaceContainerLow
@@ -2039,11 +1955,9 @@ Rectangle {
             }
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                id: toolbarRow
+                anchors.centerIn: parent
                 spacing: 8
-                Item { Layout.fillWidth: true }
                 HeaderAction {
                     actionIcon: "quiz"
                     label: qsTr("Quiz")
@@ -2064,17 +1978,17 @@ Rectangle {
                 }
                 HeaderAction {
                     actionIcon: "auto_awesome"
-                    label: qsTr("Fill gaps")
+                    label: qsTr("Rewrite")
                     visible: !root.editMode && !root.readOnly
                     enabled: !root.busy
-                    running: root.fillGapsBusy
-                    badge: root.pendingEdits.length
-                    active: root.fillGapsBusy || root.pendingEdits.length > 0
-                    onTriggered: root.runFillGaps()
+                    running: root.rewriteBusy
+                    active: root.rewriteOpen
+                    onTriggered: root.rewriteOpen ? root.rewriteOpen = false : root.openRewrite()
                 }
                 HeaderAction {
                     actionIcon: root.editMode ? "save" : "edit"
                     label: root.editMode ? qsTr("Save") : qsTr("Edit")
+                    iconOnly: true
                     visible: !root.readOnly
                     enabled: !root.busy && !!root.revision
                     onTriggered: {
@@ -2089,17 +2003,19 @@ Rectangle {
                     actionIcon: "close"
                     visible: root.editMode
                     label: qsTr("Cancel")
+                    iconOnly: true
                     onTriggered: root.editMode = false
                 }
                 HeaderAction {
                     actionIcon: "delete_outline"
                     label: root.deletePending ? qsTr("Confirm delete") : qsTr("Delete lesson")
+                    iconOnly: true
                     visible: !root.readOnly && !root.editMode
                     enabled: root.deletionEnabled && !root.busy && !root.editMode
                     danger: root.deletePending
+                    vibrating: root.deletePending
                     onTriggered: root.deleteRequested()
                 }
-                Item { Layout.fillWidth: true }
             }
         }
     }

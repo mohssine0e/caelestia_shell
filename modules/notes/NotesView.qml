@@ -41,12 +41,36 @@ Item {
     property string _voiceError: ""
     property string _voiceStartError: ""
 
+    PersistentProperties {
+        id: notesProps
+        property list<string> recentTopics: []
+        reloadableId: "notesTopics"
+    }
     readonly property var topics: {
         const names = ["Drafts"];
         for (const item of root.lessons)
             if (!names.includes(item.topic))
                 names.push(item.topic);
-        return names;
+        const ordered = ["Drafts"];
+        for (const recent of notesProps.recentTopics) {
+            if (names.includes(recent) && !ordered.includes(recent))
+                ordered.push(recent);
+        }
+        for (const name of names) {
+            if (!ordered.includes(name))
+                ordered.push(name);
+        }
+        return ordered;
+    }
+    function touchTopic(topic): void {
+        if (!topic || topic === "Drafts")
+            return;
+        const next = [topic];
+        for (const name of notesProps.recentTopics) {
+            if (name !== topic && next.length < 50)
+                next.push(name);
+        }
+        notesProps.recentTopics = next;
     }
     readonly property var topicLessons: root.lessons.filter(item => item.topic === root.selectedTopic)
     function lessonForPending(item): string {
@@ -59,8 +83,6 @@ Item {
     function pendingLabel(item): string {
         if (item.kind === "summary")
             return qsTr("Add summary");
-        if (item.kind === "fill-gaps")
-            return qsTr("Fill gaps") + (item.title ? " · " + item.title : "");
         if (item.kind === "link")
             return item.reason || qsTr("Add related link");
         if (item.kind === "append")
@@ -136,6 +158,7 @@ Item {
 
     function selectTopic(topic, preserveInput): void {
         root.selectedTopic = topic;
+        root.touchTopic(topic);
         root.selectedLessonId = "";
         root.selectedSection = "";
         if (!preserveInput)
@@ -1446,10 +1469,10 @@ Item {
                 root.closeEditor();
             } else if (searchText.activeFocus) {
                 root.forceActiveFocus();
-            } else if (lessonView.quizOpen || lessonView.askOpen || lessonView.fillGapsOpen) {
+            } else if (lessonView.quizOpen || lessonView.askOpen || lessonView.rewriteOpen) {
                 lessonView.quizOpen = false;
                 lessonView.askOpen = false;
-                lessonView.fillGapsOpen = false;
+                lessonView.rewriteOpen = false;
             } else {
                 root.closeRequested();
             }
