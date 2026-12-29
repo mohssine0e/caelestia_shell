@@ -27,7 +27,11 @@ Follow these rules strictly in this repository to minimize token usage and avoid
 - Auth and camera behaviour can only be verified by the user. Read logs
   afterwards instead of reproducing the flow.
 
-## 5. Tests
+## 5. Commits
+- Commit messages must contain **only the user's name** — never add `Co-Authored-By`, `Generated with Claude Code`, `🤖`, or any other AI/agent attribution/trailer.
+- Write plain, conventional commit messages (`feat:`, `fix:`, `refactor:`, `chore:`). No emoji trailers.
+
+## 6. Tests
 - QML: `tests/run_qml_tests.sh` (needs a Qt6 `qmltestrunner`; Arch's Qt5 one
   in `/usr/bin` cannot load Qt6 modules, so the script checks `/usr/lib/qt6/bin`
   and rejects the Qt5 package).
