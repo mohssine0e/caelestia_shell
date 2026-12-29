@@ -21,8 +21,8 @@ StyledRect {
         : isStopwatch ? Colours.palette.m3secondary : Colours.palette.m3primary
     readonly property color accentText: isBreak ? Colours.palette.m3onTertiary
         : isStopwatch ? Colours.palette.m3onSecondary : Colours.palette.m3onPrimary
-    readonly property string statusText: FocusTimer.taskPhaseString || (!FocusTimer.isRunning
-        ? Tr.tr("Paused") : isStopwatch ? Tr.tr("Stopwatch") : isBreak ? Tr.tr("Break") : Tr.tr("Focus"))
+    readonly property string statusText: !FocusTimer.isRunning ? Tr.tr("Paused")
+        : isStopwatch ? Tr.tr("Stopwatch") : isBreak ? Tr.tr("Break") : Tr.tr("Focus")
 
     color: FocusTimer.isRunning ? Qt.tint(Colours.tPalette.surfaceContainer, Qt.alpha(accent, 0.055))
         : Colours.tPalette.surfaceContainer

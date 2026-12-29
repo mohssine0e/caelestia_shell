@@ -190,7 +190,7 @@ FocusScope {
                 to: 1
                 duration: 3600
                 loops: Animation.Infinite
-                running: FocusTimer.isRunning
+                running: FocusTimer.isRunning && root.visible && !!root.windowRef?.visible
             }
             onPaint: {
                 const ctx = getContext("2d")

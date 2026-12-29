@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Caelestia
+import Caelestia.Config
 import qs.components
 import qs.services
 
@@ -11,6 +12,10 @@ Singleton {
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);
+    }
+
+    function anyTimerVisible(): bool {
+        return states.instances.some(s => s.timer || (s.dashboard && s.dashboardTab === 0 && Config.dashboard.showDashboard));
     }
 
     function forScreen(screen: ShellScreen): ScreenState {

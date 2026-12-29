@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the QML tests in tests/qml with Qt's qmltestrunner, offscreen.
-# BetterLyrics.qml is copied without "pragma Singleton" so a test can create it, and the real
+# Services are copied without "pragma Singleton" so a test can create them, and the real
 # Quickshell modules are replaced by the small stubs in tests/qml/stubs.
 set -euo pipefail
 
@@ -34,6 +34,12 @@ rm -rf "$gen"
 mkdir -p "$gen/services" "$gen/utils/scripts"
 cp "$root/utils/scripts/lyrics.js" "$gen/utils/scripts/lyrics.js"
 grep -v '^pragma Singleton' "$root/services/BetterLyrics.qml" > "$gen/services/BetterLyricsUnderTest.qml"
+# Isolate the timer from the session, notifications, IPC and user files.
+sed -E '/^pragma Singleton|^import (Caelestia|qs\.)/d
+    s/^(Singleton \{)/TimerHost {/
+    /^import /!s/(ShellState|Paths|Hypr|PersistentState|Tr|Toaster|Quickshell)\./root./g' \
+    "$root/services/FocusTimer.qml" > "$gen/services/FocusTimerUnderTest.qml"
+cp "$root/tests/qml/stubs/TimerHost.qml" "$gen/services/"
 trap 'rm -rf "$gen"' EXIT
 
 # The stubs must win over the installed Quickshell module; -import is searched

@@ -86,8 +86,8 @@ The binding lives in the Hyprland config outside this repository.
 
 ### Bar, dashboard and tools
 
-The bar carries the clock with a focus-timer popout. The dashboard has tabs for
-Dashboard (user, uptime, clock and calendar), Media, Performance and Prayer.
+The dashboard has tabs for Dashboard (user, uptime, clock, calendar and timer),
+Tasks, Media, Performance and Prayer.
 The shell also includes
 the launcher, notifications, OSD, session menu, sidebar, utilities drawer and nexus settings
 hub. Wallpaper and colour scheme come from the `caelestia` CLI, which writes a dynamic
@@ -174,7 +174,7 @@ media tab draws a rotating cookie-shaped cover with a radial spectrum around its
 respect per-screen Lyrics and Visuals toggles, and the bar count is configurable from 10 to
 120 in nexus settings.
 
-## Tasks and focus
+## Tasks
 
 `Super+Alt+T` opens the tasks popout. It has two pages, Tasks and Daily, switched with `Q`
 when no text field has focus.
@@ -191,11 +191,16 @@ build/avoid habits with per-day completion, a current streak flame and a best-st
 trophy; the habit day rolls over at 02:00 rather than midnight. The Tasks page also has a
 grouped daily-focus scratchpad.
 
-`Super+J` toggles the floating timer HUD, and the Dashboard tab has a timer card with
-Work 35m, Break 5m and stopwatch, play/pause, reset and the HUD toggle. While a work timer runs the
-shell enables do-not-disturb and suppresses suspend and hibernate; a phase completion wakes
-the display, plays a chime, and sends a critical notification before preparing the next
-break or work phase. Timer state is not persisted across a shell restart.
+## Timer
+
+`Super+J` toggles the floating timer HUD. The Dashboard tab offers a 35-minute work
+timer, a 5-minute break and a stopwatch. The timer runs independently of Tasks.
+Work sessions enable do-not-disturb and suppress suspend and hibernate. When a phase
+ends, the display wakes, a chime plays and a notification announces the next phase.
+
+The shell saves timer changes to `timer_session.json` in its state directory. Running
+stopwatches include time spent restarting the shell. Paused stopwatches stay paused.
+The stopwatch animation stops when both the dashboard timer and HUD are hidden.
 
 ## Notes
 
@@ -274,7 +279,7 @@ node tests/lyrics_logic.test.js
 After rebuilding the components plugin, run the native clock and visualizer checks with
 `QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$PWD/build/qml" /usr/lib/qt6/bin/qmltestrunner -input tests/native`.
 
-The standard QML suites cover lyrics only. The Python suite covers the notes backend, lessons,
+The standard QML suites cover lyrics, timer state and prayer logic. The Python suite covers the notes backend, lessons,
 lyrics lookup/cache/metadata, the memory engine, assistant payload/context building, facts,
 calendar and voice typing; it draws on 24 `test_*.py` files. Nothing exercises
 `modules/tasks`, the lock, or the project menu. Run both suites after touching `services/`
