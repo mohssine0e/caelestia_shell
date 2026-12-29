@@ -145,10 +145,14 @@ Singleton {
     }
 
     function reloadDynamicConfs(): void {
-        const keys = ["Caps_Lock", "Num_Lock", "code:66"];
+        // Hyprland outlives the shell. Keep the handles in its Lua state so
+        // another shell instance cannot register the same shortcuts again.
+        // Keycode 66 is Caps_Lock on this layout.
+        const keys = ["Caps_Lock", "Num_Lock"];
         const flags = "{ locked = true, non_consuming = true, ignore_mods = true, release = true, transparent = true, submap_universal = true }";
 
-        extras.batchMessage(keys.map(key => `eval hl.bind(${luaString(key)}, hl.dsp.global("caelestia:refreshDevices"), ${flags})`));
+        const bindings = keys.map(key => `hl.bind(${luaString(key)}, hl.dsp.global("caelestia:refreshDevices"), ${flags})`);
+        extras.batchMessage([`eval _G.caelestiaDeviceBinds = _G.caelestiaDeviceBinds or { ${bindings.join(", ")} }`]);
     }
 
     onFocusedSpecialWorkspaceChanged: {
