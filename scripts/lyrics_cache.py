@@ -28,6 +28,8 @@ def _normalize(value: Any) -> str:
 
 def _path(payload: dict[str, Any]) -> Path:
     identity = "\0".join(_normalize(payload.get(key)) for key in ("artist", "title", "album"))
+    if payload.get("aeri_key"):
+        identity += "\0aeri:" + payload["aeri_key"]
     if not _normalize(payload.get("title")):
         raise ValueError("A track title is required.")
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
@@ -148,6 +150,22 @@ def _clean_state(value: Any) -> dict[str, Any] | None:
                         word_end = None
                     if word_end is not None and math.isfinite(word_end) and word_end > word_time:
                         clean_word["end"] = word_end
+                        parts = word.get("parts")
+                        if isinstance(parts, list) and 1 < len(parts) <= MAX_WORD_TEXT:
+                            cleaned = []
+                            previous = word_time
+                            for part in parts:
+                                try:
+                                    start, end = float(part["time"]), float(part["end"])
+                                    length = int(part["length"])
+                                except (KeyError, TypeError, ValueError, OverflowError):
+                                    break
+                                if not (previous <= start < end <= word_end and 0 < length <= 2 * MAX_WORD_TEXT):
+                                    break
+                                cleaned.append({"time": start, "end": end, "length": length})
+                                previous = end
+                            if len(cleaned) == len(parts):
+                                clean_word["parts"] = cleaned
                     clean_words.append(clean_word)
                 if clean_words:
                     clean_line["words"] = clean_words
@@ -167,10 +185,25 @@ def _clean_state(value: Any) -> dict[str, Any] | None:
 
 
 def handle(action: str, payload: dict[str, Any]) -> dict[str, Any]:
+    local = None
+    if action == "get" and "aeri_art" in payload:
+        if __package__:
+            from .aeri_timing import lookup
+        else:
+            from aeri_timing import lookup
+        local = lookup(payload)
+        if local:
+            # Keep translations and speed settings tied to this exact line set.
+            payload = {**payload, "aeri_key": local["aeri_key"]}
     path = _path(payload)
     record = _read(path)
     if action == "get":
-        state = _clean_state(record.get("state"))
+        # Older records have no duration. Let the provider check their timing
+        # quality, but never reuse a known different cut of the same song.
+        if record.get("duration") and payload.get("duration"):
+            if abs(float(record["duration"]) - float(payload["duration"])) > 2:
+                record = {}
+        state = local or _clean_state(record.get("state"))
         translations = _clean_translations(record.get("translations"))
         if state is None and not translations and not record:
             return {"status": "miss", "timing_scale": 1.0, "translations": {}}
@@ -185,13 +218,19 @@ def handle(action: str, payload: dict[str, Any]) -> dict[str, Any]:
         state = _clean_state(payload.get("state"))
         if state is None:
             raise ValueError("Only valid lyric results can be cached.")
+        translations = _clean_translations(record.get("translations"))
+        old = _clean_state(record.get("state"))
+        if old and (old.get("plain") != state.get("plain") or
+                    [line["text"] for line in old["lines"]] != [line["text"] for line in state["lines"]]):
+            translations = {}
         record = {
             "version": CACHE_VERSION,
+            "duration": payload.get("duration", 0),
             "artist": str(payload.get("artist") or "")[:300],
             "title": str(payload.get("title") or "")[:500],
             "album": str(payload.get("album") or "")[:300],
             "state": state,
-            "translations": _clean_translations(record.get("translations")),
+            "translations": translations,
             "timing_scale": _scale(payload.get("timing_scale", 1.0)),
             "scale_locked": bool(payload.get("scale_locked", record.get("scale_locked", False))),
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

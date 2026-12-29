@@ -104,6 +104,82 @@ TestCase {
         verify(svc.cache[svc.trackKey] === undefined);
     }
 
+    function test_aeriLateTimingOverridesOnlyCurrentTrack() {
+        svc.aeriArtwork = "art";
+        svc.setTrack("Artist", "Song", "", 200);
+        const read = svc.data.find(child => child.command?.[2] === "get");
+        verify(!!read);
+        compare(read.payload.aeri_art, "art");
+        const serial = svc.requestSerial;
+        read.running = false;
+        read.raw = JSON.stringify({ status: "hit", state: syncedState("fallback") });
+        read.exited(0);
+        compare(svc.lines[0].text, "fallback");
+        svc.startPersistentCacheRead(serial, true);
+        read.running = false;
+        read.raw = JSON.stringify({status: "hit", state: {
+            status: "synced", aeri_key: "id/provider", source: "Aeri", lines: [
+                {time: 1, end: 4, text: "test", spans: [
+                    {time: 1, end: 1.2, text: "te"}, {time: 1.2, end: 4, text: "st"}]}
+            ]
+        }});
+        read.exited(0);
+        svc.finish(serial, syncedState("late"));
+        compare(svc.lines[0].words[0].parts[1].end, 4);
+        compare(svc.cacheMetadata().aeri_key, "id/provider");
+        svc.aeriArtwork = null;
+        svc.setTrack("Artist", "Song", "", 200);
+        compare(svc.status, "loading");
+        verify(!svc.cacheMetadata().aeri_key);
+    }
+
+    function test_independentUpgradeAndStaleResults() {
+        svc.setTrack("Artist", "Song", "", 120);
+        const serial = svc.requestSerial;
+        const yrc = {format: "yrc", text: "[1000,3000](1000,200,0)te(1200,2000,0)st (3200,800,0)case"};
+        svc.finish(serial, syncedState("old"));
+        svc.acceptRich(serial, yrc);
+        compare(svc.source, "NetEase (YRC)");
+        compare(svc.lines[0].words[0].parts[1].end, 3.2);
+        compare(svc.lines[0].words[1].time, 3.2);
+        svc.finish(serial, syncedState("late"));
+        compare(svc.lines[0].text, "test case");
+        svc.setTrack("Other", "Song", "", 120);
+        svc.acceptRich(serial, yrc);
+        compare(svc.status, "loading");
+    }
+
+    function test_cachedLineLyricsGetBackgroundUpgrade() {
+        svc.setTrack("Artist", "Song", "", 120);
+        const read = svc.data.find(child => child.command?.[2] === "get");
+        read.running = false;
+        read.raw = JSON.stringify({status: "hit", state: syncedState("fallback")});
+        read.exited(0);
+        compare(svc.texts[0], "fallback");
+        const worker = svc.data.find(child => child.command?.[1]?.endsWith("rich_lyrics.py"));
+        verify(worker.running);
+        worker.raw = JSON.stringify({format: "lrc", text: "[00:01.00]<00:01.00>test <00:01.20>case<00:02.00>",
+            credit: {video:"abcdefghijk", name:"Editor", key:"id"}});
+        worker.exited(0);
+        compare(svc.source, "Unison");
+        compare(svc.matchInfo.credit.name, "Editor");
+        compare(svc.lines[0].words[1].end, 2);
+        verify(svc.richTiming);
+    }
+
+    function test_lineOnlyTtmlDoesNotBlockQq() {
+        svc.setTrack("Artist", "Song", "", 120);
+        svc.fetchJson = function (url, serial, done) {
+            if (url.includes("/qq/"))
+                done(null, JSON.stringify({lyrics: "[1000,2000]test (1000,200)case(1200,1800)"}));
+            else
+                done(null, JSON.stringify({ttml: '<p begin="1s" end="3s">test case</p>'}));
+        };
+        svc.fetchTtml(svc.requestSerial, "Artist", "Song", "", 120);
+        compare(svc.source, "Better Lyrics (QQ)");
+        verify(svc.richTiming);
+    }
+
     function test_cachedTrackIsRestored() {
         svc.setTrack("Artist", "Song", "", 200);
         svc.finish(svc.requestSerial, syncedState("hello"));

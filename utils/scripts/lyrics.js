@@ -116,6 +116,7 @@ function wordsFromSpans(spans, lineStart, lineEnd) {
     var full = "";
     var cStart = [];
     var cEnd = [];
+    var source = [];
     for (var s = 0; s < list.length; s++) {
         var seg = list[s];
         var len = seg.text.length;
@@ -129,6 +130,7 @@ function wordsFromSpans(spans, lineStart, lineEnd) {
         for (var c = 0; c < len; c++) {
             var ch = seg.text.charAt(c);
             full += ch;
+            source.push(s);
             if (/\s/.test(ch) || chars === 0 || !isFinite(dur)) {
                 cStart.push(seg.time);
                 cEnd.push(seg.time);
@@ -154,10 +156,51 @@ function wordsFromSpans(spans, lineStart, lineEnd) {
             var we = cEnd[p - 1];
             if (!isFinite(we) || we <= ws)
                 we = NaN;
-            words.push({ time: ws, end: we, text: wt });
+            var word = { time: ws, end: we, text: wt };
+            if (source[a] !== source[p - 1]) {
+                var parts = [];
+                var r;
+                for (var q = a; q < p; q = r) {
+                    r = q + 1;
+                    while (r < p && source[r] === source[q])
+                        r++;
+                    var from = Math.max(cStart[q], parts.length ? parts[parts.length - 1].end : ws);
+                    if (!(cEnd[r - 1] > from)) {
+                        parts = [];
+                        break;
+                    }
+                    parts.push({ time: from, end: cEnd[r - 1], length: r - q });
+                }
+                if (parts.length > 1)
+                    word.parts = parts;
+            }
+            words.push(word);
         }
     }
     return words;
+}
+
+// Keep a word shaped as one glyph run. Map the renderer's linear sweep onto
+// the singer's actual syllable boundaries, holding still during internal gaps.
+function syllableTime(words, now) {
+    for (var i = 0; i < words.length; i++) {
+        var word = words[i];
+        if (!word.parts || now < word.time || now >= word.end)
+            continue;
+        var done = 0;
+        for (var j = 0; j < word.parts.length; j++) {
+            var part = word.parts[j];
+            if (now <= part.time)
+                break;
+            if (now < part.end) {
+                done += part.length * (now - part.time) / (part.end - part.time);
+                break;
+            }
+            done += part.length;
+        }
+        return word.time + (word.end - word.time) * Math.min(1, done / word.text.length);
+    }
+    return now;
 }
 
 // Enhanced-LRC word spans: "<00:12.00>Hello <00:12.50>world".
@@ -169,19 +212,16 @@ function parseWordTagSpans(rest) {
     var m;
     while ((m = tagRe.exec(rest)) !== null) {
         var chunk = rest.slice(lastIndex, m.index);
-        if (chunk.length > 0 && isFinite(lastTime))
-            spans.push({ text: chunk, time: lastTime, end: NaN });
         var frac = m[3] ? parseFloat("0." + m[3]) : 0;
-        lastTime = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac;
+        var stamp = parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac;
+        if (chunk.length > 0 && isFinite(lastTime))
+            spans.push({ text: chunk, time: lastTime, end: stamp });
+        lastTime = stamp;
         lastIndex = tagRe.lastIndex;
     }
     var tail = rest.slice(lastIndex);
     if (tail.length > 0 && isFinite(lastTime))
         spans.push({ text: tail, time: lastTime, end: NaN });
-    for (var i = 0; i < spans.length; i++) {
-        if (i + 1 < spans.length)
-            spans[i].end = spans[i + 1].time;
-    }
     return spans;
 }
 
@@ -192,11 +232,9 @@ function shiftSpans(spans, shift) {
         out.push({
             text: s.text,
             time: Math.max(0, Math.round((s.time - shift) * 1000) / 1000),
-            end: NaN
+            end: isFinite(s.end) ? Math.max(0, Math.round((s.end - shift) * 1000) / 1000) : NaN
         });
     }
-    for (var j = 0; j + 1 < out.length; j++)
-        out[j].end = out[j + 1].time;
     return out;
 }
 
@@ -280,11 +318,14 @@ function normalizeWords(raw, start, end, nextTime, duration) {
         var w = raw[i];
         if (!w || !isFinite(w.time) || !cleanText(w.text).length)
             continue;
-        list.push({
+        var entry = {
             time: Math.max(0, Number(w.time)),
             end: isFinite(w.end) ? Number(w.end) : NaN,
             text: cleanText(w.text)
-        });
+        };
+        if (w.parts)
+            entry.parts = w.parts;
+        list.push(entry);
     }
     if (list.length === 0)
         return null;
@@ -304,8 +345,16 @@ function normalizeWords(raw, start, end, nextTime, duration) {
             else
                 cur.end = cur.time + 0.35;
         }
-        if (isFinite(nxt) && nxt > cur.time && cur.end > nxt)
+        if (isFinite(nxt) && nxt > cur.time && cur.end > nxt) {
             cur.end = nxt;
+            if (cur.parts) {
+                var last = cur.parts[cur.parts.length - 1];
+                if (last.time < nxt)
+                    cur.parts = cur.parts.slice(0, -1).concat([{ time: last.time, end: nxt, length: last.length }]);
+                else
+                    delete cur.parts;
+            }
+        }
     }
     return list;
 }
@@ -323,7 +372,7 @@ function normalizeLines(parsed, duration) {
             time: Number(it.time),
             end: isFinite(it.end) ? Number(it.end) : NaN,
             text: cleanText(it.text),
-            words: it.words,
+            words: it.spans ? wordsFromSpans(it.spans, it.time, it.end) : it.words,
             order: i
         });
     }
@@ -377,15 +426,46 @@ function scaleLines(lines, factor) {
         };
         if (line.words && line.words.length > 0) {
             out.words = line.words.map(function (w) {
-                return {
+                var scaled = {
                     time: sc(w.time),
                     end: isFinite(w.end) ? sc(w.end) : w.end,
                     text: w.text
                 };
+                if (w.parts)
+                    scaled.parts = w.parts.map(function (part) {
+                        return { time: sc(part.time), end: sc(part.end), length: part.length };
+                    });
+                return scaled;
             });
         }
         return out;
     });
+}
+
+// Older TTML cache entries spread a line evenly by character count. A few
+// equal beats are normal, but a whole track of proportional sweeps isn't.
+function hasRichTiming(lines) {
+    var vocals = 0, timed = 0, multi = 0, proportional = 0;
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (!line.text)
+            continue;
+        vocals++;
+        var words = line.words;
+        if (!words || !words.length)
+            continue;
+        timed++;
+        if (words.length < 2)
+            continue;
+        multi++;
+        var rate = (words[0].end - words[0].time) / words[0].text.length;
+        if (words.every(function (w, j) {
+            return !w.parts && Math.abs(w.end - w.time - rate * w.text.length) < 0.002
+                && (!j || Math.abs(w.time - words[j - 1].end) < 0.002);
+        }))
+            proportional++;
+    }
+    return timed > 0 && timed * 2 >= vocals && (multi < 3 || proportional < multi * 0.9);
 }
 
 function hasVocalLines(lines) {
@@ -399,9 +479,13 @@ function hasVocalLines(lines) {
 // Last line whose start is <= position - offset + lead, or -1 before the first line.
 // offset is in seconds; a positive offset delays the lyrics.
 function indexForTime(lines, position, offset) {
+    return indexAtTime(lines, Number(position) - (Number(offset) || 0) + LEAD_SECONDS);
+}
+
+// The overlay already applied its karaoke lead to the shared animation clock.
+function indexAtTime(lines, target) {
     if (!lines || lines.length === 0)
         return -1;
-    var target = Number(position) - (Number(offset) || 0) + LEAD_SECONDS;
     var lo = 0;
     var hi = lines.length - 1;
     var ans = -1;
@@ -415,6 +499,47 @@ function indexForTime(lines, position, offset) {
         }
     }
     return ans;
+}
+
+// Fractional row at the singing position. Each transition is a function of song
+// time, so seeking and pausing don't leave independent scroll animations running.
+function scrollPhase(lines, index, time) {
+    if (!lines || !lines.length)
+        return -1;
+    // The nearest boundary is the only one whose animation can be in flight.
+    var next = index + 1;
+    var boundary = index < 0 || (next < lines.length && lines[next].time - time < time - lines[index].time)
+        ? next : index;
+    var at = lines[boundary].time;
+    if (boundary === 0 && at <= 0)
+        return 0;
+    // Reserve part of each line for a stable reading position, even on rapid verses.
+    var before = boundary > 0 ? Math.min(0.5, (at - lines[boundary - 1].time) * 0.45) : Math.min(0.5, at);
+    var after = boundary + 1 < lines.length ? Math.min(0.40, (lines[boundary + 1].time - at) * 0.4) : 0.40;
+    if (time < at - before)
+        return boundary - 1;
+    if (time >= at + after)
+        return boundary;
+    return boundary - 1 + (time - at + before) / (before + after);
+}
+
+// A normal transition reserves 900 ms. The outgoing rows settle first,
+// followed by the singing row and the new preview. Compress all four together
+// on quick verses so no row is still moving when its slot gets reused.
+function rowProgress(phase, slot) {
+    var seconds = slot === 0 ? 0.79 : slot === 1 ? 0.77 : slot === 2 ? 0.825 : 0.90;
+    return bezierEase(phase * 0.90 / seconds, 0.86, 0, 0.2, 1);
+}
+
+// Smooth small player corrections but take a seek, resume or missed frame immediately.
+function advanceClock(previous, sampled, elapsed, rate) {
+    if (!(elapsed > 0 && elapsed < 0.25) || !isFinite(previous))
+        return sampled;
+    var predicted = previous + elapsed * rate;
+    var error = sampled - predicted;
+    if (Math.abs(error) > 0.25)
+        return sampled;
+    return Math.max(previous, predicted + error * Math.min(1, elapsed * 6));
 }
 
 // Player position at which line `index` starts, including the offset.
@@ -454,13 +579,14 @@ var KARAOKE = {
     fadeOut: 0.5,
     lineScaleFrom: 0.95,
     lineScaleSecs: 0.166,
-    // Letter wave, group wobble, word bounce and word rise, from Aeri's defaults.
+    // Letter wave and group wobble. Bounce and rise are optional effects.
     letters: true,
     waveCrest: 0.05,
     waveSettle: 0.02,
     waveSecs: 0.9,
     waveCrestRatio: 0.4,
     waveEmphasis: 1.11,
+    waveStartSecs: 0.65,
     waveLongSecs: 1.5,
     waveRestScale: 1.0,
     wobble: true,
@@ -520,18 +646,22 @@ function bezierEase(x, x1, y1, x2, y2) {
     return curve(t, y1, y2);
 }
 
-// Look of one word at song time `time` (already offset-corrected and led):
-// { text, lit (0..1 lit opacity), start, end (gradient edge, in word widths), glow (0..0.8) }.
-// `nextTime` is the next word's time and `lineEnd` the time the line stops being sung.
-function wordLook(word, nextTime, lineStart, lineEnd, time) {
-    var out = { text: word ? word.text : "", lit: 0, start: KARAOKE.startA, end: KARAOKE.startB, glow: 0, e: 0, dur: 0 };
-    if (!word)
-        return out;
+function wordDuration(word, nextTime, lineEnd) {
     var dur = word.end - word.time;
     if (!isFinite(dur) || dur <= 0) {
         var fallbackEnd = isFinite(nextTime) ? nextTime : (isFinite(lineEnd) ? lineEnd : word.time + 0.35);
         dur = Math.max(0.08, Math.min(2.5, fallbackEnd - word.time));
     }
+    return dur;
+}
+
+// Look of one word at song time `time` (already offset-corrected and led):
+// { text, lit (0..1 lit opacity), start, end (gradient edge, in word widths), glow (0..0.8) }.
+function wordLook(word, nextTime, lineStart, lineEnd, time) {
+    var out = { text: word ? word.text : "", lit: 0, start: KARAOKE.startA, end: KARAOKE.startB, glow: 0, hold: 0, e: 0, dur: 0 };
+    if (!word)
+        return out;
+    var dur = wordDuration(word, nextTime, lineEnd);
     var e = Number(time) - word.time;
     out.e = e;
     out.dur = dur;
@@ -545,6 +675,11 @@ function wordLook(word, nextTime, lineStart, lineEnd, time) {
     var glowDur = Math.max(dur * KARAOKE.glowRatio, KARAOKE.glowMin);
     if (e < glowDur)
         out.glow = KARAOKE.glowRem * (1 - bezierEase(e / glowDur));
+    if (dur > KARAOKE.waveStartSecs && e < dur) {
+        var strength = Math.min(1, (dur - KARAOKE.waveStartSecs) / (KARAOKE.waveLongSecs - KARAOKE.waveStartSecs));
+        out.hold = strength * Math.sin(Math.PI * e / dur);
+        out.glow = Math.max(out.glow, KARAOKE.glowRem * 0.55 * out.hold);
+    }
     if (isFinite(lineEnd) && time > lineEnd) {
         var k = Math.min(1, (time - lineEnd) / KARAOKE.fadeOut);
         out.lit = 1 - bezierEase(k);
@@ -812,6 +947,7 @@ function paragraphWords(body, lineStart, lineEnd) {
     var tokenRe = /<[^>]*>|[^<]+/g;
     var stack = [];
     var spans = [];
+    var timed = false;
     var m;
     function add(text) {
         var time = NaN;
@@ -826,7 +962,8 @@ function paragraphWords(body, lineStart, lineEnd) {
         if (!isFinite(time)) {
             time = lineStart;
             end = lineEnd;
-        }
+        } else if (/\S/.test(text))
+            timed = true;
         spans.push({ text: text, time: time, end: end });
     }
     while ((m = tokenRe.exec(body)) !== null) {
@@ -861,7 +998,7 @@ function paragraphWords(body, lineStart, lineEnd) {
             add(decodeEntities(tok).replace(/\u00A0/g, " "));
         }
     }
-    return wordsFromSpans(spans, lineStart, lineEnd);
+    return timed ? wordsFromSpans(spans, lineStart, lineEnd) : [];
 }
 
 // TTML (<p begin/end> paragraphs, optional timed <span> words). One item per paragraph:
@@ -932,6 +1069,12 @@ function parseQrcWords(content, lineStart, lineEnd) {
             spans.push({ text: decodeEntities(tail).replace(/\u00A0/g, " "), time: lastStart, end: lastEnd });
     }
     return wordsFromSpans(spans, lineStart, lineEnd);
+}
+
+// NetEase puts the stamp before the syllable. Adapt it to QRC's prefix
+// notation, keeping spaces exactly where the singer's word boundaries fall.
+function parseYrc(text) {
+    return parseQrc(text.replace(/\((\d+),(\d+),-?\d+\)/g, "<$1,$2>"));
 }
 
 // QRC payload from /qq/getLyrics: either the QrcInfos XML wrapper or bare QRC content.

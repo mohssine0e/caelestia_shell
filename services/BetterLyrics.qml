@@ -7,7 +7,8 @@ import "../utils/scripts/lyrics.js" as Logic
 
 // Real-lyrics provider for the desktop overlay and the dashboard media tab (through LyricsSource).
 //
-// Order: Better Lyrics TTML, Better Lyrics QQ (QRC), then LRCLIB through scripts/lrclib_lyrics.py.
+// Local timings take priority. Unison and NetEase run alongside the existing
+// TTML, QQ and LRCLIB chain until a word-timed result is available.
 // An AI metadata helper may suggest an artist/title when catalog searches miss; it never supplies
 // lyrics or timing. When only plain lyrics exist they are exposed as
 // plain text (status "plain") and never given invented timestamps; when nothing matches, status is
@@ -30,6 +31,8 @@ Singleton {
     property string trackTitle: ""
     property string trackAlbum: ""
     property real trackDuration: 0
+    property var aeriArtwork: null
+    property string aeriKey: ""
 
     // "idle" | "loading" | "synced" | "plain" | "instrumental" | "none"
     property string status: "idle"
@@ -62,6 +65,7 @@ Singleton {
 
     readonly property bool loading: status === "loading"
     readonly property bool hasLyrics: status === "synced" && lines.length > 0
+    readonly property bool richTiming: hasLyrics && Logic.hasRichTiming(lines)
     readonly property string effectiveApiKey: apiKey.length > 0 ? apiKey : (Quickshell.env("BETTER_LYRICS_API_KEY") || "")
 
     // Results are kept for the session so skipping back to a track does not refetch it. Only real
@@ -71,11 +75,18 @@ Singleton {
     property var _pendingCacheWrite: null
 
     function cacheMetadata(): var {
-        return { artist: root.trackArtist, title: root.trackTitle, album: root.trackAlbum };
+        const metadata = { artist: root.trackArtist, title: root.trackTitle, album: root.trackAlbum, duration: root.trackDuration };
+        if (root.aeriKey)
+            metadata.aeri_key = root.aeriKey;
+        return metadata;
     }
 
-    function startPersistentCacheRead(serial: int): void {
+    function startPersistentCacheRead(serial: int, retry: bool): void {
         const request = { serial: serial, metadata: root.cacheMetadata() };
+        if (root.aeriArtwork !== null) {
+            request.metadata.aeri_art = root.aeriArtwork;
+            request.metadata.retry = retry;
+        }
         if (persistentCacheRead.running) {
             root._pendingCacheRead = request;
             persistentCacheRead.running = false;
@@ -152,7 +163,80 @@ Singleton {
 
     function startProviderLookup(serial: int): void {
         if (serial !== root.requestSerial) return;
+        root.startRichLookup(serial);
         root.fetchTtml(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
+    }
+
+    function startRichLookup(serial: int): void {
+        if (root.aeriKey || root.richTiming || serial !== root.requestSerial)
+            return;
+        if (richProc.running) {
+            richProc.pendingSerial = serial;
+            richProc.running = false;
+            return;
+        }
+        richProc.serial = serial;
+        richProc.raw = "";
+        richProc.stdinEnabled = true;
+        richProc.running = true;
+    }
+
+    function acceptRich(serial: int, result: var): void {
+        if (serial !== root.requestSerial || root.aeriKey || root.richTiming || !result?.text)
+            return;
+        let parsed;
+        if (result.format === "ttml")
+            parsed = Logic.parseTtml(result.text);
+        else if (result.format === "lrc")
+            parsed = Logic.parseLrc(result.text).lines;
+        else if (result.format === "yrc")
+            parsed = Logic.cleanQrc(Logic.parseYrc(result.text), root.trackTitle, root.trackArtist);
+        else
+            return;
+        const lines = Logic.normalizeLines(parsed, root.trackDuration);
+        if (!Logic.hasRichTiming(lines))
+            return;
+        root.finish(serial, {
+            status: "synced", lines: lines, timingScale: 1,
+            source: result.format === "yrc" ? "NetEase (YRC)" : "Unison",
+            match: { duration: root.trackDuration, credit: result.credit || null }
+        });
+    }
+
+    Process {
+        id: richProc
+        property int serial: -1
+        property int pendingSerial: -1
+        property string raw: ""
+        command: ["python3", Quickshell.shellPath("scripts/rich_lyrics.py")]
+        onStarted: {
+            if (serial === root.requestSerial)
+                write(JSON.stringify(root.cacheMetadata()) + "\n");
+            stdinEnabled = false;
+        }
+        stdout: SplitParser { onRead: data => richProc.raw += data }
+        onExited: exitCode => {
+            const serial = richProc.serial;
+            const next = richProc.pendingSerial;
+            richProc.pendingSerial = -1;
+            if (next >= 0) {
+                Qt.callLater(() => root.startRichLookup(next));
+                return;
+            }
+            if (exitCode !== 0 || serial !== root.requestSerial)
+                return;
+            let result;
+            try { result = JSON.parse(richProc.raw); } catch (e) { return; }
+            root.acceptRich(serial, result);
+        }
+    }
+
+    // Aeri writes its file asynchronously after changing tracks. Keep the
+    // regular lyrics visible during a single late check for word timings.
+    Timer {
+        id: aeriRetry
+        interval: 5000
+        onTriggered: root.startPersistentCacheRead(root.requestSerial, true)
     }
 
     Process {
@@ -180,6 +264,22 @@ Singleton {
             if (serial !== root.requestSerial) return;
             let result = null;
             try { result = output ? JSON.parse(output) : null; } catch (e) { }
+            if (result?.state?.aeri_key) {
+                const lines = Logic.normalizeLines(result.state.lines, root.trackDuration);
+                if (!Logic.hasVocalLines(lines)) {
+                    result = null;
+                } else {
+                    result.state.lines = lines;
+                    root.aeriKey = result.state.aeri_key;
+                }
+            }
+            if (persistentCacheRead.payload.retry) {
+                if (!root.aeriKey) return;
+                root.requestSerial += 1;
+                root.cancelRequests();
+            } else if (root.aeriArtwork !== null && !root.aeriKey) {
+                aeriRetry.restart();
+            }
             if (result) {
                 const scale = Number(result.timing_scale);
                 root.timingScale = isFinite(scale) && scale > 0 ? Math.min(1.5, Math.max(0.65, scale)) : 1.0;
@@ -197,6 +297,9 @@ Singleton {
                 root.cache = cached;
                 root.applyState(state);
                 root.error = "";
+                root.startRichLookup(serial);
+                if (state.source === "Better Lyrics (TTML)" && !root.richTiming)
+                    root.fetchQq(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
                 return;
             }
             root.startProviderLookup(serial);
@@ -236,7 +339,8 @@ Singleton {
     }
 
     function makeKey(artist: string, title: string, album: string, duration: real): string {
-        return artist + "\u0001" + title + "\u0001" + album + "\u0001" + Math.round(duration);
+        return artist + "\u0001" + title + "\u0001" + album + "\u0001" + Math.round(duration)
+            + (root.aeriArtwork === null ? "" : "\u0001aeri:" + root.aeriArtwork);
     }
 
     function setTrack(artist: string, title: string, album: string, duration: real): void {
@@ -262,12 +366,14 @@ Singleton {
         root.trackTitle = t;
         root.trackAlbum = al;
         root.trackDuration = d;
+        root.aeriKey = "";
         root.trackKey = key;
         root.error = "";
         root.translations = ({});
 
         const cached = root.cache[key];
-        if (cached) {
+        if (cached && (root.aeriArtwork === null || cached.aeri_key)) {
+            root.aeriKey = cached.aeri_key || "";
             root.timingScale = Number(cached.timingScale) > 0 ? Number(cached.timingScale) : 1.0;
             root.timingScaleLocked = cached.timingScaleLocked === true;
             root.translations = root.unpackTranslations(cached.translations || {});
@@ -286,7 +392,7 @@ Singleton {
             "match": null
         });
         if (t.length > 0) {
-            root.startPersistentCacheRead(root.requestSerial);
+            root.startPersistentCacheRead(root.requestSerial, false);
         }
     }
 
@@ -298,6 +404,7 @@ Singleton {
         root.trackTitle = "";
         root.trackAlbum = "";
         root.trackDuration = 0;
+        root.aeriKey = "";
         root.timingScale = 1.0;
         root.timingScaleLocked = false;
         root.error = "";
@@ -313,6 +420,10 @@ Singleton {
     }
 
     function cancelRequests(): void {
+        aeriRetry.stop();
+        richProc.pendingSerial = -1;
+        if (richProc.running)
+            richProc.running = false;
         requestTimeout.stop();
         if (root.activeXhr) {
             const xhr = root.activeXhr;
@@ -402,7 +513,7 @@ Singleton {
     function fetchTtml(serial: int, artist: string, title: string, album: string, duration: real): void {
         const url = root.buildUrl("https://api.betterlyrics.org/getLyrics", artist, title, album, duration);
         root.fetchJson(url, serial, function (err, text) {
-            if (serial !== root.requestSerial)
+            if (serial !== root.requestSerial || root.richTiming)
                 return;
             if (err === "HTTP 401" || err === "HTTP 403") {
                 root.fallbackToLrclib(serial);
@@ -412,7 +523,7 @@ Singleton {
                 try {
                     const obj = JSON.parse(text);
                     const ttml = obj && obj.ttml ? String(obj.ttml) : "";
-                    if (ttml.length > 0 && root.applyTimed(serial, root.parseTtml(ttml), "Better Lyrics (TTML)"))
+                    if (ttml.length > 0 && root.applyTimed(serial, root.parseTtml(ttml), "Better Lyrics (TTML)") && root.richTiming)
                         return;
                 } catch (e) {
                     // Fall through to the QRC endpoint.
@@ -425,7 +536,7 @@ Singleton {
     function fetchQq(serial: int, artist: string, title: string, album: string, duration: real): void {
         const url = root.buildUrl("https://api.betterlyrics.org/qq/getLyrics", artist, title, album, duration);
         root.fetchJson(url, serial, function (err, text) {
-            if (serial !== root.requestSerial)
+            if (serial !== root.requestSerial || root.richTiming)
                 return;
             if (!err) {
                 try {
@@ -437,7 +548,8 @@ Singleton {
                     // Fall through to LRCLIB.
                 }
             }
-            root.fallbackToLrclib(serial);
+            if (!root.hasLyrics)
+                root.fallbackToLrclib(serial);
         });
     }
 
@@ -461,8 +573,15 @@ Singleton {
     }
 
     function finish(serial: int, state: var): void {
-        if (serial !== root.requestSerial)
+        if (serial !== root.requestSerial || root.richTiming)
             return;
+        if (root.hasLyrics || root.status === "plain") {
+            if (!Logic.hasRichTiming(state.lines || []))
+                return;
+            if (root.plainText || root.texts.length !== state.lines.length
+                || state.lines.some((line, i) => line.text !== root.texts[i]))
+                root.translations = ({});
+        }
         const scale = Number(state.timingScale);
         if (!root.timingScaleLocked && isFinite(scale) && scale > 0)
             root.timingScale = Math.min(1.5, Math.max(0.65, scale));

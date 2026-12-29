@@ -25,6 +25,8 @@ Singleton {
     id: root
 
     readonly property MprisPlayer player: Players.active
+    readonly property bool isAeri: !!player && (player.desktopEntry === "ytm-rs"
+        || player.identity === "Aeri" || player.dbusName === "org.mpris.MediaPlayer2.ytm_rs")
 
     // "playing" | "paused" | "stopped". A player with no track counts as stopped.
     readonly property string playback: {
@@ -128,6 +130,18 @@ Singleton {
     }
     readonly property bool approximate: root.provider === "better" && BetterLyrics.approximate
     readonly property var matchInfo: root.provider === "better" ? BetterLyrics.matchInfo : null
+    readonly property string unisonCredit: {
+        const credit = root.matchInfo?.credit;
+        if (!credit?.video)
+            return "";
+        const url = "https://unison.betterlyrics.org/";
+        let text = '<a href="' + url + 'song/' + encodeURIComponent(credit.video) + '">Lyrics from Unison</a>';
+        if (credit.name && credit.key) {
+            const name = String(credit.name).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            text += ' · <a href="' + url + 'curator/' + encodeURIComponent(credit.key) + '">' + name + '</a>';
+        }
+        return text;
+    }
     readonly property string sourceLabel: root.provider === "better" ? BetterLyrics.source : (root.provider === "shell" ? "Shell lyrics" : (root.status === "plain" ? BetterLyrics.source : ""))
     readonly property bool arabic: Logic.isMostlyArabic(root.lines.length > 0 ? root.lines : root.plainText.split("\n"))
 
@@ -250,7 +264,7 @@ Singleton {
             return;
         }
         root._translateSerial += 1;
-        root._translateTrackKey = BetterLyrics.trackKey;
+        root._translateTrackKey = BetterLyrics.trackKey + "\u0001" + BetterLyrics.aeriKey;
         root.showTranslation = false;
         root.translating = true;
         root.translationError = "";
@@ -282,7 +296,11 @@ Singleton {
             root.translationError = (result && (result.message || result.error)) || qsTr("Lyrics translation failed.");
             return;
         }
-        if (BetterLyrics.trackKey !== root._translateTrackKey)
+        if (BetterLyrics.trackKey + "\u0001" + BetterLyrics.aeriKey !== root._translateTrackKey)
+            return;
+        const current = root.status === "synced" ? root.texts : root.originalPlainText.split(/\r?\n/);
+        if (current.length !== root._translatePayload.lines.length
+            || current.some((text, i) => text !== root._translatePayload.lines[i]))
             return;
         const expected = root._translatePayload.lines ? root._translatePayload.lines.length : 0;
         if (result.lines.length !== expected) {
@@ -319,6 +337,7 @@ Singleton {
         const artist = String(p.trackArtist ?? "");
         const album = String(p.trackAlbum ?? "");
         const duration = Number(p.length ?? 0);
+        BetterLyrics.aeriArtwork = root.isAeri ? String(p.trackArtUrl ?? "") : null;
         const key = BetterLyrics.makeKey(artist, title, album, duration);
         if (key === root.syncedKey)
             return;
@@ -381,6 +400,10 @@ Singleton {
         }
         function onTrackAlbumChanged() {
             syncDebounce.restart();
+        }
+        function onTrackArtUrlChanged() {
+            if (root.isAeri)
+                syncDebounce.restart();
         }
         function onLengthChanged() {
             syncDebounce.restart();
