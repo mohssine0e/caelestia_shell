@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Models
@@ -41,6 +42,7 @@ StyledRect {
     readonly property real headerSummaryOffset: -(headerHeight + summaryHeightMetrics.height) / 2
     readonly property real inset: expanded ? padding : 0
     readonly property real summaryOffset: single && !expanded ? headerSummaryOffset : inset
+    readonly property real compactBodyOffset: compactIconSpace + (single || redundantSummary ? 0 : summaryMetrics.width + Tokens.spacing.small)
     readonly property real nonAnimHeight: {
         if (!expanded)
             return Math.max(summaryHeightMetrics.height, showAvatar ? compactAvatarSize : 0);
@@ -158,16 +160,17 @@ StyledRect {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: root.inset + root.compactIconSpace + (root.single || root.redundantSummary ? 0 : summaryMetrics.width + Tokens.spacing.small)
+        anchors.leftMargin: root.inset + root.compactBodyOffset
         anchors.topMargin: root.single && root.expanded ? summary.implicitHeight + expandedContent.anchors.topMargin : root.inset
 
         sourceComponent: StyledText {
             animate: root.ready
+            readonly property bool richPreview: root.markdownBody && typeof CUtils.elideMarkdown === "function"
             width: parent.width
-            textFormat: Text.PlainText
-            text: Strings.stripHtml(root.modelData.body).replace(/\n/g, " ")
-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+            textFormat: richPreview ? Text.RichText : Text.PlainText
+            text: richPreview ? CUtils.elideMarkdown(root.cleanedBody, font, Math.max(0, width)) : Strings.stripHtml(root.modelData.body).replace(/\n/g, " ")
             elide: Text.ElideRight
+            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
         }
 
         Behavior on anchors.leftMargin {
@@ -355,7 +358,7 @@ StyledRect {
             text: root.htmlBody ? root.cleanedBody : (root.markdownBody ? String(root.cleanedBody).replace(/(.)\n(?!\n)/g, "$1\n\n") : root.cleanedBody) || Tr.tr("No body here! :/")
             color: root.critical ? Colours.palette.onSecondaryContainer : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
             linkColor: Colours.palette.primary
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
 
             onLinkActivated: link => {
                 Qt.openUrlExternally(link);
