@@ -82,6 +82,13 @@ TestCase {
         compare(Logic.advanceClock(45, 2, 0.016, 1), 2);
     }
 
+    function test_effectsSleepAfterTheLastWord() {
+        compare(Logic.effectsEnd([]), -Infinity);
+        compare(Logic.effectsEnd([{time: 10, end: 10.2}]), 11.2);
+        // A held note can keep glowing longer than a short word after it.
+        compare(Logic.effectsEnd([{time: 1, end: 3}, {time: 3, end: 3.2}]), 6.5);
+    }
+
     function test_overlayState() {
         const base = {
             hasPlayer: true,

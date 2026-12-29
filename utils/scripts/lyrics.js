@@ -531,6 +531,18 @@ function rowProgress(phase, slot) {
     return bezierEase(phase * 0.90 / seconds, 0.86, 0, 0.2, 1);
 }
 
+// Latest possible crest plus settle, including a one-cluster held word.
+// Compute once per line. A long silence after the last word needs no frames.
+function effectsEnd(words) {
+    var end = -Infinity;
+    for (var i = 0; words && i < words.length; i++) {
+        var word = words[i];
+        var dur = wordDuration(word, i + 1 < words.length ? words[i + 1].time : NaN, NaN);
+        end = Math.max(end, word.time + Math.max(1.2, 2.75 * dur));
+    }
+    return end;
+}
+
 // Smooth small player corrections but take a seek, resume or missed frame immediately.
 function advanceClock(previous, sampled, elapsed, rate) {
     if (!(elapsed > 0 && elapsed < 0.25) || !isFinite(previous))

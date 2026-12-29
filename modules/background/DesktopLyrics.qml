@@ -42,9 +42,12 @@ Item {
     readonly property bool timedWords: synced && lines.some(line => line.words?.length > 0)
     readonly property real lead: timedWords ? Logic.KARAOKE.wordOffset : Logic.KARAOKE.lineOffset
     readonly property real rate: player?.rate > 0 ? player.rate : 1
-    property real position: 0
-    readonly property real playTime: position - LyricsSource.offset + lead
-    readonly property int currentIndex: synced ? Logic.indexAtTime(lines, playTime) : -1
+    property var timeline: null
+    property real fallbackPosition: 0
+    readonly property real position: timeline ? timeline.position : fallbackPosition
+    readonly property real shift: lead - LyricsSource.offset
+    readonly property real playTime: position + shift
+    readonly property int currentIndex: !synced ? -1 : timeline ? timeline.lineIndex : Logic.indexAtTime(lines, playTime)
     readonly property var overlay: LyricsSource.overlayState({
         hasPlayer: !!player,
         covered: covered,
@@ -62,7 +65,7 @@ Item {
     // Resolve once, without making an older installed plugin prevent shell startup.
     readonly property var nativeLine: GraphicsInfo.api === GraphicsInfo.Software ? null
         : Qt.createComponent("Caelestia.Components", "LyricsRenderer", Component.PreferSynchronous, root)
-    readonly property real cursor: synced ? Logic.scrollPhase(lines, currentIndex, playTime) : -1
+    readonly property real cursor: !synced ? -1 : timeline ? timeline.cursor : Logic.scrollPhase(lines, currentIndex, playTime)
     readonly property int base: Math.floor(cursor)
     readonly property real travel: cursor - base
 
@@ -72,13 +75,28 @@ Item {
     visible: opacity > 0
     Behavior on opacity { Anim { type: Anim.DefaultEffects } }
 
-    function syncPosition(): void {
-        position = player ? Number(player.position) || 0 : 0;
+    function syncPosition(reset = false) {
+        const sampled = player ? Number(player.position) || 0 : 0;
+        if (!timeline)
+            fallbackPosition = sampled;
+        else if (reset)
+            timeline.reset(lines.map(line => line.time), sampled, shift);
+        else
+            timeline.seek(sampled, shift);
     }
 
-    onTrackingChanged: syncPosition()
+    // Visibility depends on the current line. Avoid writing its playhead
+    // while Qt is still evaluating the overlay or tracking bindings.
+    onTrackingChanged: {
+        if (tracking)
+            Qt.callLater(root.syncPosition);
+    }
     onPlayerChanged: syncPosition()
-    onLinesChanged: syncPosition()
+    onLinesChanged: syncPosition(true)
+    onShiftChanged: {
+        if (timeline)
+            timeline.seek(position, shift);
+    }
     onPlaybackChanged: {
         pauseGrace = playback === "paused";
         pauseGraceTimer.running = pauseGrace;
@@ -88,7 +106,12 @@ Item {
         loadingDelayPassed = false;
         loadingDelay.running = status === "loading";
     }
-    Component.onCompleted: syncPosition()
+    Component.onCompleted: {
+        const component = Qt.createComponent("Caelestia.Components", "LyricsClock", Component.PreferSynchronous, root);
+        if (component?.status === Component.Ready)
+            timeline = component.createObject(root);
+        syncPosition(true);
+    }
 
     Timer {
         id: pauseGraceTimer
@@ -106,15 +129,20 @@ Item {
     // slightly early, and sample periodically for players without seek signals.
     readonly property real untilNext: synced && currentIndex + 1 < lines.length
         ? lines[currentIndex + 1].time - playTime : Infinity
+    readonly property real effectsEnd: Logic.effectsEnd(lines[currentIndex]?.words)
     FrameAnimation {
         id: clock
-        running: root.tracking && (root.travel > 0 || root.untilNext <= 0.55
-            || (root.currentIndex >= 0 && root.lines[root.currentIndex].words?.length > 0))
-        onTriggered: root.position = Logic.advanceClock(root.position, root.player.position, frameTime, root.rate)
+        running: root.tracking && (root.travel > 0 || root.untilNext <= 0.55 || root.playTime <= root.effectsEnd)
+        onTriggered: {
+            if (root.timeline)
+                root.timeline.advance(root.player.position, frameTime, root.rate);
+            else
+                root.fallbackPosition = Logic.advanceClock(root.position, root.player.position, frameTime, root.rate);
+        }
     }
 
     Timer {
-        interval: Math.max(16, Math.min(250, (root.untilNext - 0.52) * 1000 / root.rate))
+        interval: Math.max(16, Math.min(500, (root.untilNext - 0.52) * 1000 / root.rate))
         running: root.tracking && !clock.running
         repeat: true
         onTriggered: root.syncPosition()
@@ -124,7 +152,7 @@ Item {
         target: root.player
         ignoreUnknownSignals: true
         function onPositionChanged() {
-            if (!clock.running || Math.abs(root.player.position - root.position) > 0.25)
+            if (root.lyricsShown && (!clock.running || Math.abs(root.player.position - root.position) > 0.25))
                 root.syncPosition();
         }
     }

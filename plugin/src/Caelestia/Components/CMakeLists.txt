@@ -12,6 +12,7 @@ qml_module(caelestia-components
         sparklineitem.cpp
         tasknavigationcontroller.cpp
         visualiserbars.cpp
+        lyricsclock.cpp
         lyricsrenderer.cpp
         roundedmask.cpp
         oklchwheel.cpp
