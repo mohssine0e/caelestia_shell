@@ -7,6 +7,7 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Models
 import qs.components
+import "../../../utils/scripts/notifications.js" as Policy
 
 LazyListView {
     id: root
@@ -18,6 +19,9 @@ LazyListView {
     required property Flickable container
     property real headerHeight
     property real headerTitleWidth
+    property bool history: false
+    readonly property var preview: history && !expanded && notifs.length > 1
+        ? Policy.preview(notifs, Config.notifs.groupPreviewNum, NotifData.Critical) : null
     property bool headerActions: false
     required property color itemColour
     required property color avatarColour
@@ -47,7 +51,7 @@ LazyListView {
     }
 
     model: ScriptModel {
-        values: root.expanded ? root.notifs as Array : root.notifs.slice(0, root.Config.notifs.groupPreviewNum) as Array
+        values: root.preview ? root.preview.rows : root.expanded ? root.notifs as Array : root.notifs.slice(0, root.Config.notifs.groupPreviewNum) as Array
     }
 
     delegate: Component {
@@ -115,6 +119,7 @@ LazyListView {
 
                 anchors.fill: parent
                 modelData: notif.modelData
+                repeatCount: root.preview?.repeats[notif.index] ?? 1
                 expanded: root.expanded
                 single: root.single
                 ready: notif.LazyListView.ready

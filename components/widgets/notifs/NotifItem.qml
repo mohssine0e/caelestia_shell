@@ -14,6 +14,7 @@ StyledRect {
     id: root
 
     required property NotifData modelData
+    property int repeatCount: 1
     required property bool expanded
     required property color expandedColour
     required property color avatarColour
@@ -153,6 +154,17 @@ StyledRect {
         text: root.redundantSummary ? "" : root.modelData.summary
     }
 
+    StyledText {
+        id: repeats
+
+        visible: root.repeatCount > 1 && !root.expanded
+        anchors.right: parent.right
+        anchors.top: parent.top
+        text: visible ? "×" + root.repeatCount : ""
+        color: Colours.palette.primary
+        font: Tokens.font.label.medium
+    }
+
     WrappedLoader {
         id: compactBody
 
@@ -160,6 +172,7 @@ StyledRect {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.rightMargin: repeats.visible ? repeats.implicitWidth + Tokens.spacing.small : 0
         anchors.leftMargin: root.inset + root.compactBodyOffset
         anchors.topMargin: root.single && root.expanded ? summary.implicitHeight + expandedContent.anchors.topMargin : root.inset
 

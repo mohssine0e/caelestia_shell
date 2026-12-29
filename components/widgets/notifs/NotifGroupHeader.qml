@@ -4,11 +4,13 @@ import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
 import qs.components
+import qs.services
 
 Item {
     id: root
 
     required property string appName
+    property bool history: false
     property bool hiddenSummary: false
     required property bool single
     required property string timeStr
@@ -49,7 +51,7 @@ Item {
     StyledText {
         id: time
 
-        anchors.right: pill.left
+        anchors.right: pause.visible ? pause.left : pill.left
         anchors.rightMargin: Tokens.spacing.small
         anchors.verticalCenter: parent.verticalCenter
 
@@ -60,6 +62,49 @@ Item {
             return root.expanded && !root.single ? Qt.alpha(col, 0) : col;
         }
         font: Tokens.font.body.small
+    }
+
+    StyledRect {
+        id: pause
+
+        readonly property bool paused: root.history && Notifs.isPaused(root.appName)
+        visible: root.history && root.appName.trim().length > 0
+        anchors.right: pill.left
+        anchors.rightMargin: Tokens.spacing.extraSmall
+        anchors.verticalCenter: parent.verticalCenter
+        implicitHeight: pill.implicitHeight
+        implicitWidth: label.implicitWidth + Tokens.padding.small * 2
+        radius: Tokens.rounding.full
+        color: paused ? Colours.palette.primaryContainer : root.pillColour
+
+        Row {
+            id: label
+
+            anchors.centerIn: parent
+            spacing: Tokens.spacing.extraSmall
+
+            MaterialIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                text: pause.paused ? "notifications_active" : "notifications_paused"
+                color: pauseText.color
+                fontStyle: Tokens.font.icon.small
+            }
+
+            StyledText {
+                id: pauseText
+
+                anchors.verticalCenter: parent.verticalCenter
+                text: pause.paused ? Tr.tr("Resume") : Tr.tr("1h")
+                color: pause.paused ? Colours.palette.onPrimaryContainer : Colours.palette.onSurfaceVariant
+                font: Tokens.font.label.medium
+            }
+        }
+
+        StateLayer {
+            color: pauseText.color
+            Accessible.name: pause.paused ? Tr.tr("Resume app popups") : Tr.tr("Pause app popups for one hour")
+            onClicked: Notifs.togglePause(root.appName)
+        }
     }
 
     StyledRect {

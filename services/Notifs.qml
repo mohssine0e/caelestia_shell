@@ -9,6 +9,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.State
+import "../utils/scripts/notifications.js" as Policy
 import qs.components.misc
 import qs.services
 
@@ -18,6 +19,59 @@ Singleton {
     readonly property alias store: store
     readonly property alias list: store.notifs
     readonly property alias groups: store.groups
+
+    readonly property var recent: new Map()
+    property var pausedApps: new Map()
+
+    function isPaused(name: string): bool {
+        return pausedApps.get(Policy.appKey(name)) > Date.now();
+    }
+
+    function togglePause(name: string): void {
+        const app = Policy.appKey(name);
+        if (!app)
+            return;
+        if (isPaused(name))
+            pausedApps.delete(app);
+        else
+            pausedApps.set(app, Date.now() + Policy.pauseMs);
+        recent.delete(app);
+        refreshPauses();
+    }
+
+    function resumeAllApps(): void {
+        pauseExpiry.stop();
+        pausedApps = new Map();
+    }
+
+    function refreshPauses(): void {
+        const now = Date.now();
+        const active = new Map();
+        let next = Infinity;
+        pausedApps.forEach((until, app) => {
+            if (until > now) {
+                active.set(app, until);
+                next = Math.min(next, until);
+            }
+        });
+        pausedApps = active;
+        pauseExpiry.stop();
+        if (active.size) {
+            pauseExpiry.interval = Math.max(1, next - now);
+            pauseExpiry.start();
+        }
+    }
+
+    Timer {
+        id: pauseExpiry
+        onTriggered: root.refreshPauses()
+    }
+
+    Timer {
+        id: forgetRecent
+        interval: Policy.repeatMs
+        onTriggered: root.recent.clear()
+    }
 
     function hasFullscreen(): bool {
         for (const monitor of Hypr.monitors.values) {
@@ -78,7 +132,10 @@ Singleton {
         extraHints: ["x-caelestia-actions"]
 
         onNotification: notif => {
-            store.add(notif, root.shouldShowPopup())
+            const popup = root.shouldShowPopup() && Policy.offer(root.recent, root.pausedApps, notif, NotificationUrgency.Critical, Date.now());
+            store.add(notif, popup);
+            if (popup && root.recent.size)
+                forgetRecent.restart();
             if (PersistentState.doNotDisturb)
                 Audio.duckNotificationApp(String(notif.appName ?? ""))
         }

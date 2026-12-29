@@ -65,7 +65,7 @@ Item {
 
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: count.right
-            anchors.right: dndBtn.left
+            anchors.right: resumeBtn.visible ? resumeBtn.left : dndBtn.left
             anchors.leftMargin: Tokens.spacing.extraSmall
             anchors.rightMargin: Tokens.spacing.extraSmall
 
@@ -74,6 +74,20 @@ Item {
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
             elide: Text.ElideRight
+        }
+
+        TextButton {
+            id: resumeBtn
+
+            visible: Notifs.pausedApps.size > 0
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: dndBtn.left
+            text: Tr.tr("Resume all") + " (" + Notifs.pausedApps.size + ")"
+            type: TextButton.Text
+            font: Tokens.font.label.medium
+            horizontalPadding: Tokens.padding.small
+            verticalPadding: Tokens.padding.extraSmall
+            onClicked: Notifs.resumeAllApps()
         }
 
         IconButton {

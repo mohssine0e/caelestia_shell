@@ -102,6 +102,18 @@ of the shell process, shared by QML modules. Recognised direct helpers such as
 lyrics and notes scripts appear separately while running. Short jobs can finish
 between samples.
 
+#### Notification history
+
+The sidebar folds identical previews into a single row with a repeat count.
+Expand the group to see each original and its actions. The **1h** button pauses
+popups from that app until you select **Resume**, an hour passes or the shell
+restarts. **Resume all** also works after clearing history.
+
+Each app can show three ordinary popups per ten seconds. Identical popups
+show once per 30 seconds. Other messages still go to history under its usual
+retention limits. Critical alerts bypass these per-app rules. Do Not Disturb,
+the open sidebar and fullscreen preferences still apply.
+
 ## Lock screen and authentication
 
 The lock screen is a Wayland session lock (`WlSessionLock`). It shows a blurred live

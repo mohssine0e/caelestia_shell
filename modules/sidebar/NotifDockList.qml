@@ -120,6 +120,7 @@ LazyListView {
             NotifGroupCard {
                 id: card
 
+                history: true
                 group: notif.modelData
                 container: root.container
                 expanded: notif.expanded

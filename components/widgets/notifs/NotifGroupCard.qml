@@ -15,6 +15,7 @@ StyledRect {
     required property NotifGroup group
     required property Flickable container
     required property bool expanded
+    property bool history: false
     property bool expandable: true
     property int baseSurface: 0
     property int baseLayer: baseSurface
@@ -104,6 +105,7 @@ StyledRect {
 
                 anchors.left: parent.left
                 anchors.right: parent.right
+                history: root.history
                 appName: root.group.appName
                 hiddenSummary: root.redundantTopSummary
                 single: root.single
@@ -138,6 +140,7 @@ StyledRect {
                     id: notifList
 
                     width: notifScroll.width
+                    history: root.history
                     notifs: root.notifs
                     expanded: root.expanded
                     single: root.single
