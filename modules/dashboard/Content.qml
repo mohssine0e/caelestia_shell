@@ -218,7 +218,9 @@ Item {
             Component {
                 id: performanceComponent
 
-                Performance {}
+                Performance {
+                    monitoring: root.screenState.dashboard && root.screenState.dashboardTab === root.tabIndex("performance")
+                }
             }
 
             Component {

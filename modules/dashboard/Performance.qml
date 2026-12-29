@@ -11,8 +11,10 @@ import qs.modules.dashboard.performance
 Item {
     id: root
 
-    implicitWidth: placeholder.active ? Tokens.sizes.dashboard.perfPlaceholderWidth : content.implicitWidth
-    implicitHeight: placeholder.active ? placeholder.implicitHeight + Tokens.padding.extraLarge * 2 : content.implicitHeight
+    required property bool monitoring
+
+    implicitWidth: placeholder.active ? Tokens.sizes.dashboard.perfPlaceholderWidth : Math.max(content.implicitWidth, shellCard.implicitWidth)
+    implicitHeight: placeholder.active ? placeholder.implicitHeight + Tokens.padding.extraLarge * 2 : content.implicitHeight + Tokens.spacing.medium + shellCard.implicitHeight
 
     Loader {
         id: placeholder
@@ -137,6 +139,16 @@ Item {
             active: UPower.displayDevice.isLaptopBattery && Config.dashboard.performance.showBattery
             sourceComponent: BatteryTank {}
         }
+    }
+
+    ShellCard {
+        id: shellCard
+
+        anchors.top: content.bottom
+        anchors.topMargin: Tokens.spacing.medium
+        width: parent.width
+        visible: !placeholder.active
+        monitoring: root.monitoring && visible
     }
 
     component WrappedLoader: Loader {

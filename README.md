@@ -93,6 +93,15 @@ the launcher, notifications, OSD, session menu, sidebar, utilities drawer and ne
 hub. Wallpaper and colour scheme come from the `caelestia` CLI, which writes a dynamic
 Material 3 palette to `~/.local/state/caelestia/scheme.json`.
 
+#### Shell performance
+
+Open **Dashboard → Performance** and expand **Shell** for main-thread, rendering
+and worker CPU usage. The graph shows up to one minute of samples, taken every
+two seconds while the tab is open. CPU is per core. Memory is the resident size
+of the shell process, shared by QML modules. Recognised direct helpers such as
+lyrics and notes scripts appear separately while running. Short jobs can finish
+between samples.
+
 ## Lock screen and authentication
 
 The lock screen is a Wayland session lock (`WlSessionLock`). It shows a blurred live
