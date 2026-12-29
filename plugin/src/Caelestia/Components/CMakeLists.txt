@@ -12,6 +12,7 @@ qml_module(caelestia-components
         sparklineitem.cpp
         tasknavigationcontroller.cpp
         visualiserbars.cpp
+        lyricsrenderer.cpp
         roundedmask.cpp
         oklchwheel.cpp
         imageexporter.cpp
@@ -39,4 +40,6 @@ qt_add_shaders(caelestia-components "components_shaders"
         shaders/roundedmask.vert
         shaders/oklchwheel.frag
         shaders/oklchwheel.vert
+        shaders/lyrics.frag
+        shaders/lyrics.vert
 )
