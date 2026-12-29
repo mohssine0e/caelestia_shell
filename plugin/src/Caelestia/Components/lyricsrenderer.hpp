@@ -74,7 +74,7 @@ private:
     qreal m_playhead = 0;
     qreal m_lineEnd = -1;
     qreal m_settledAt = 0;
-    int m_pixelSize = 28;
+    int m_pixelSize = 20;
     QColor m_accentColor = Qt::white;
     QColor m_baseColor = Qt::white;
     int m_clusterCount = 0;

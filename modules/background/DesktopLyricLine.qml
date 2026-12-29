@@ -20,7 +20,7 @@ Item {
     readonly property real animationTime: segmented.length ? Logic.syllableTime(segmented, now) : now
     readonly property bool timed: words.length > 0
     readonly property string family: "IBM Plex Sans Arabic"
-    readonly property int textSize: Logic.isArabic(line?.text) ? 27 : 28
+    readonly property int textSize: 20
     required property color accent
     required property color ink
     readonly property bool nativeReady: nativeLine.item?.ready ?? false
@@ -61,7 +61,7 @@ Item {
         running: visible && root.playing
         anchors.centerIn: parent
         noteColor: root.accent
-        noteSize: 18
+        noteSize: 17
     }
 
     Text {
@@ -87,7 +87,7 @@ Item {
         text: root.translation
         textFormat: Text.PlainText
         font.family: root.family
-        font.pixelSize: 19
+        font.pixelSize: 18
         font.weight: Font.Medium
         renderType: Text.CurveRendering
         horizontalAlignment: Text.AlignHCenter

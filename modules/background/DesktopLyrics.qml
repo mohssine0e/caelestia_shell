@@ -176,20 +176,18 @@ Item {
         const distance = slot - active;
         if (distance === 0)
             return 1;
-        if (ordered[active]?.translation.length || ordered[slot]?.translation.length)
+        if (distance !== 1 || ordered[active]?.translation.length || ordered[slot]?.translation.length)
             return 0;
-        if (distance < 0 && (ordered[active]?.notes || ordered[slot]?.notes))
-            return 0;
-        return distance === 1 ? 0.76 : distance === -1 ? 0.48 : 0;
+        return 0.76;
     }
 
     function centers(active: int): var {
         if (ordered.length !== 4)
             return [0, 0, 0, 0];
         const half = ordered.map((row, i) => row.height * rowScale(i - active) / 2);
-        const gap = 9;
+        const gap = 7;
         const y = [];
-        const bottom = height - (credit.visible ? credit.implicitHeight + gap : 0);
+        const bottom = height - (credit.visible ? credit.implicitHeight + 9 : 0);
         y[active] = bottom - half[active] - (ordered[active].translation.length ? 0 : 2 * half[active + 1] + gap);
         for (let i = active - 1; i >= 0; --i)
             y[i] = y[i + 1] - half[i + 1] - gap - half[i];
@@ -261,6 +259,6 @@ Item {
         anchors.bottom: parent.bottom
         running: visible && root.lyricsShown && root.playback === "playing"
         noteColor: root.sungColor
-        noteSize: 18
+        noteSize: 17
     }
 }
