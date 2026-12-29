@@ -56,16 +56,7 @@ public:
         setShaderFileName(FragmentStage, u":/shaders/lyrics.frag.qsb"_s);
     }
 
-    bool updateUniformData(RenderState& state, QSGMaterial*, QSGMaterial*) override {
-        auto* data = state.uniformData()->data();
-        if (state.isMatrixDirty())
-            std::memcpy(data, state.combinedMatrix().constData(), 64);
-        if (state.isOpacityDirty()) {
-            const float opacity = state.opacity();
-            std::memcpy(data + 64, &opacity, sizeof(opacity));
-        }
-        return state.isMatrixDirty() || state.isOpacityDirty();
-    }
+    bool updateUniformData(RenderState& state, QSGMaterial* material, QSGMaterial*) override;
 
     void updateSampledImage(RenderState&, int, QSGTexture**, QSGMaterial*, QSGMaterial*) override;
 };
@@ -74,6 +65,8 @@ class LyricsMaterial final : public QSGMaterial {
 public:
     std::unique_ptr<QSGTexture> atlas;
     qint64 key = 0;
+    QColor accent;
+    QColor base;
 
     QSGMaterialType* type() const override {
         static QSGMaterialType type;
@@ -87,6 +80,27 @@ public:
         return key == otherKey ? 0 : key < otherKey ? -1 : 1;
     }
 };
+
+bool LyricsShader::updateUniformData(RenderState& state, QSGMaterial* material, QSGMaterial*) {
+    auto* data = state.uniformData()->data();
+    if (state.isMatrixDirty())
+        std::memcpy(data, state.combinedMatrix().constData(), 64);
+    if (state.isOpacityDirty()) {
+        const float opacity = state.opacity();
+        std::memcpy(data + 64, &opacity, sizeof(opacity));
+    }
+    // std140 aligns each vec4 to 16 bytes. Store premultiplied colors so
+    // changing the palette never requires rasterizing the glyph atlas again.
+    const auto* mat = static_cast<const LyricsMaterial*>(material);
+    const auto writeColor = [data](int offset, const QColor& color) {
+        const float a = color.alphaF();
+        const float rgba[] = {color.redF() * a, color.greenF() * a, color.blueF() * a, a};
+        std::memcpy(data + offset, rgba, sizeof(rgba));
+    };
+    writeColor(80, mat->accent);
+    writeColor(96, mat->base);
+    return true;
+}
 
 void LyricsShader::updateSampledImage(RenderState& state, int binding, QSGTexture** texture,
                                      QSGMaterial* material, QSGMaterial*) {
@@ -140,6 +154,22 @@ void LyricsRenderer::setWords(const QVariantList& words) {
     m_words = words;
     polish();
     emit wordsChanged();
+}
+
+void LyricsRenderer::setAccentColor(const QColor& color) {
+    if (m_accentColor == color)
+        return;
+    m_accentColor = color;
+    update();
+    emit accentColorChanged();
+}
+
+void LyricsRenderer::setBaseColor(const QColor& color) {
+    if (m_baseColor == color)
+        return;
+    m_baseColor = color;
+    update();
+    emit baseColorChanged();
 }
 
 void LyricsRenderer::setPixelSize(int pixels) {
@@ -343,6 +373,11 @@ QSGNode* LyricsRenderer::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*)
     }
 
     auto* material = static_cast<LyricsMaterial*>(node->material());
+    if (material->accent != m_accentColor || material->base != m_baseColor) {
+        material->accent = m_accentColor;
+        material->base = m_baseColor;
+        node->markDirty(QSGNode::DirtyMaterial);
+    }
     if (material->key != m_atlas.cacheKey()) {
         material->atlas.reset(window()->createTextureFromImage(m_atlas));
         if (!material->atlas) {

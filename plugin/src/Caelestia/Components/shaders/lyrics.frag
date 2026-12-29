@@ -8,6 +8,8 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
+    vec4 accentColor;
+    vec4 baseColor;
 };
 layout(binding = 1) uniform sampler2D atlas;
 
@@ -23,7 +25,7 @@ void main() {
     vec2 hi = bounds.zw - 0.5 * texel;
     float ink = texture(atlas, clamp(uv, lo, hi)).a;
     float lit = reveal(0.0);
-    float alpha = ink * mix(0.30, 1.0, lit);
+    vec4 stroke = ink * mix(0.30 * baseColor, accentColor, lit);
     float halo = 0.0;
     // Skip the entire blur ahead of the sweep. The reveal varies only in
     // X, so a dark column needs no samples. Keep the full kernel on lit ink.
@@ -44,9 +46,10 @@ void main() {
                         + texture(atlas, clamp(center + 2.0 * dy, lo, hi)).a;
             halo += weight[i] * column * (outer + 4.0 * inner + 6.0 * mid);
         }
-        alpha += (1.0 - alpha) * halo * (0.5 / 256.0) * smoothstep(0.5, 3.0, sweep.w);
+        stroke += accentColor * ((1.0 - stroke.a) * halo * (0.5 / 256.0) * smoothstep(0.5, 3.0, sweep.w));
     }
-    // A slight dark edge keeps white strokes readable over bright wallpapers.
+    // A slight dark edge keeps the strokes readable over bright wallpapers.
     float shadow = texture(atlas, clamp(uv - vec2(0.0, 2.0) * texel, lo, hi)).a;
-    fragColor = vec4(vec3(alpha), alpha + (1.0 - alpha) * shadow * 0.30) * qt_Opacity;
+    stroke.a += (1.0 - stroke.a) * shadow * 0.30;
+    fragColor = stroke * qt_Opacity;
 }

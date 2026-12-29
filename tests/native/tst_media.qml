@@ -8,6 +8,24 @@ TestCase {
 
     LyricsClock { id: clock }
     VisualiserBars { id: bars; compression: 0.45 }
+    LyricsRenderer {
+        id: lyrics
+        width: 400
+        words: [{time: 0, end: 1.5, text: "test"}]
+        playhead: 0.5
+    }
+
+    function test_lyricsPaletteChange() {
+        tryCompare(lyrics, "ready", true);
+        const height = lyrics.implicitHeight;
+        lyrics.accentColor = "#a6d4ba";
+        lyrics.baseColor = "#c3cace";
+        compare(lyrics.accentColor, Qt.rgba(166 / 255, 212 / 255, 186 / 255, 1));
+        compare(lyrics.baseColor, Qt.rgba(195 / 255, 202 / 255, 206 / 255, 1));
+        compare(lyrics.playhead, 0.5);
+        compare(lyrics.implicitHeight, height);
+        verify(lyrics.ready);
+    }
 
     function test_timelineMatchesFallback() {
         const times = [0.6, 3, 3.2, 3.4, 8];
