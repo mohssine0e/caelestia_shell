@@ -125,13 +125,6 @@ Item {
         }
 
         Popout {
-            name: "timer"
-            sourceComponent: TimerPopout {
-                popouts: root.popouts
-            }
-        }
-
-        Popout {
             name: "disks"
             sourceComponent: DisksPopout {
                 popouts: root.popouts

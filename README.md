@@ -175,8 +175,8 @@ build/avoid habits with per-day completion, a current streak flame and a best-st
 trophy; the habit day rolls over at 02:00 rather than midnight. The Tasks page also has a
 grouped daily-focus scratchpad.
 
-`Super+J` or the clock popout opens the timer HUD, which offers Work 35m, Break 5m and
-stopwatch, `+/-1` minute adjustment, and a draggable pill card. While a work timer runs the
+`Super+J` toggles the floating timer HUD, and the Dashboard tab has a timer card with
+Work 35m, Break 5m and stopwatch, play/pause, reset and the HUD toggle. While a work timer runs the
 shell enables do-not-disturb and suppresses suspend and hibernate; a phase completion wakes
 the display, plays a chime, and sends a critical notification before preparing the next
 break or work phase. Timer state is not persisted across a shell restart.

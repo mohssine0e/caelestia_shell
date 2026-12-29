@@ -32,10 +32,17 @@ GridLayout {
         }
     }
 
+    TimerCard {
+        Layout.row: 0
+        Layout.column: 2
+        Layout.preferredWidth: 300
+        Layout.preferredHeight: 132
+    }
+
     Rect {
         Layout.row: 1
         Layout.column: 0
-        Layout.columnSpan: 2
+        Layout.columnSpan: 3
         Layout.fillWidth: true
         Layout.minimumWidth: 960
         Layout.preferredHeight: calendar.implicitHeight
