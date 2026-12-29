@@ -77,7 +77,11 @@ Singleton {
         persistenceSupported: true
         extraHints: ["x-caelestia-actions"]
 
-        onNotification: notif => store.add(notif, root.shouldShowPopup())
+        onNotification: notif => {
+            store.add(notif, root.shouldShowPopup())
+            if (PersistentState.doNotDisturb)
+                Audio.duckNotificationApp(String(notif.appName ?? ""))
+        }
     }
 
     // qmllint disable unresolved-type

@@ -126,32 +126,204 @@ Singleton {
         root.sources = newSources;
         root.streams = newStreams;
 
-        if (PersistentState.doNotDisturb)
+        if (PersistentState.doNotDisturb) {
             root.applyDndMute();
+            root.duckPendingStreams();
+        }
+    }
+
+    // Streams muted by DND: id -> { stream, wasMuted, owned }
+    // `owned` is false for streams the user had already muted, so turning DND
+    // off does not unmute them.
+    property var _dndSaved: ({})
+
+    // Streams briefly ducked for a notification sound while DND is on:
+    // id -> { stream, wasMuted }
+    property var _duckSaved: ({})
+
+    // App names currently inside the duck window. Kept until duckTimer
+    // expires so streams that appear a moment after the notification
+    // (browsers lazily create their playback stream) are ducked too.
+    property var _duckApps: []
+
+    function _streamId(stream): string {
+        return stream ? String(stream.id) : "";
+    }
+
+    function _streamText(stream, key): string {
+        if (!stream)
+            return "";
+        const props = stream.properties || {};
+        return String(props[key] || "").toLowerCase();
+    }
+
+    function _isNotificationStream(stream): bool {
+        if (!stream)
+            return false;
+        const role = root._streamText(stream, "media.role");
+        const name = root._streamText(stream, "media.name");
+        const app = root._streamText(stream, "application.name");
+        const binary = root._streamText(stream, "application.process.binary");
+        if (role === "notification" || role === "event" || role === "alert")
+            return true;
+        if (app.includes("canberra") || app.includes("gsound") || binary.includes("canberra") || binary.includes("gsound"))
+            return true;
+        if (name.includes("notification") || name.includes("bell") || name.includes("alert") ||
+            name.includes("chime") || name.includes("ding"))
+            return true;
+        return false;
+    }
+
+    // Match streams belonging to an app that just sent a desktop notification.
+    // Browsers all share Chromium/Gecko audio streams, so map the usual aliases.
+    function _streamMatchesApp(stream, appName): bool {
+        if (!stream || !appName)
+            return false;
+        const app = String(appName).trim().toLowerCase();
+        if (!app)
+            return false;
+        const aliases = [app];
+        if (app.includes("brave")) aliases.push("brave", "chromium", "chrome");
+        if (app.includes("chrome") || app.includes("chromium")) aliases.push("chrome", "chromium", "brave");
+        if (app.includes("firefox")) aliases.push("firefox", "zen");
+
+        const fields = [
+            root._streamText(stream, "application.name"),
+            root._streamText(stream, "client.name"),
+            root._streamText(stream, "application.process.binary"),
+            root._streamText(stream, "media.name"),
+            String(stream.name || "").toLowerCase(),
+            String(stream.description || "").toLowerCase()
+        ];
+        for (const alias of aliases) {
+            if (fields.some(f => f.includes(alias)))
+                return true;
+        }
+        return false;
     }
 
     function applyDndMute(): void {
+        if (!PersistentState.doNotDisturb) {
+            root.restoreDndMuted();
+            return;
+        }
+
+        // Drop saved entries for streams that have gone away.
+        for (const id in root._dndSaved) {
+            if (!root.streams.includes(root._dndSaved[id].stream))
+                delete root._dndSaved[id];
+        }
+
+        for (const stream of root.streams) {
+            if (!stream?.audio || !root._isNotificationStream(stream))
+                continue;
+            const id = root._streamId(stream);
+            if (root._dndSaved[id] === undefined) {
+                root._dndSaved[id] = {
+                    stream: stream,
+                    wasMuted: !!stream.audio.muted,
+                    owned: !stream.audio.muted
+                };
+            }
+            if (!stream.audio.muted)
+                stream.audio.muted = true;
+        }
+    }
+
+    function restoreDndMuted(): void {
+        for (const id in root._dndSaved) {
+            const entry = root._dndSaved[id];
+            if (entry?.owned && entry.stream?.audio)
+                entry.stream.audio.muted = entry.wasMuted;
+        }
+        root._dndSaved = ({});
+    }
+
+    // Briefly mute streams of the app that just notified us, so its own
+    // notification sound (e.g. WhatsApp Web in Brave) is silenced while music
+    // or video keeps playing everywhere else.
+    function duckNotificationApp(appName: string): void {
         if (!PersistentState.doNotDisturb)
             return;
+        const app = String(appName ?? "").trim().toLowerCase();
+        if (!app)
+            return;
 
+        if (!root._duckApps.includes(app))
+            root._duckApps = [...root._duckApps, app];
+        root.duckPendingStreams();
+        duckTimer.restart();
+    }
+
+    // Mute every stream matching any app in the current duck window.
+    function duckPendingStreams(): void {
+        if (root._duckApps.length === 0)
+            return;
         for (const stream of root.streams) {
             if (!stream?.audio)
                 continue;
-            const role = String(stream.properties["media.role"] || "").toLowerCase();
-            const name = String(stream.properties["media.name"] || "").toLowerCase();
-            const app = String(stream.properties["application.name"] || "").toLowerCase();
-            if (role === "notification" || role === "event" || role === "alert" ||
-                name.includes("notification") || name.includes("bell") || name.includes("alert") ||
-                app.includes("canberra") || app.includes("gsound")) {
+            if (!root._duckApps.some(a => root._streamMatchesApp(stream, a)))
+                continue;
+            const id = root._streamId(stream);
+            if (root._duckSaved[id] === undefined)
+                root._duckSaved[id] = { stream: stream, wasMuted: !!stream.audio.muted };
+            if (!stream.audio.muted)
                 stream.audio.muted = true;
+        }
+    }
+
+    function restoreDucked(): void {
+        for (const id in root._duckSaved) {
+            const entry = root._duckSaved[id];
+            if (entry?.stream?.audio)
+                entry.stream.audio.muted = entry.wasMuted;
+        }
+        root._duckSaved = ({});
+        root._duckApps = [];
+    }
+
+    Timer {
+        id: duckTimer
+        interval: 1500
+        repeat: false
+        onTriggered: root.restoreDucked()
+    }
+
+    // Catch streams whose audio interface becomes ready after they appeared
+    // in the node list (short notification sounds otherwise slip through).
+    Instantiator {
+        model: root.streams
+
+        delegate: Connections {
+            required property PwNode modelData
+
+            target: modelData
+
+            function onReadyChanged(): void {
+                if (!PersistentState.doNotDisturb)
+                    return;
+                root.applyDndMute();
+                root.duckPendingStreams();
+            }
+
+            function onPropertiesChanged(): void {
+                if (!PersistentState.doNotDisturb)
+                    return;
+                root.applyDndMute();
+                root.duckPendingStreams();
             }
         }
     }
 
     Connections {
         function onDoNotDisturbChanged(): void {
-            if (PersistentState.doNotDisturb)
+            if (PersistentState.doNotDisturb) {
                 root.applyDndMute();
+            } else {
+                root.restoreDndMuted();
+                root.restoreDucked();
+                duckTimer.stop();
+            }
         }
 
         target: PersistentState
