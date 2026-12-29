@@ -149,8 +149,11 @@ media tab. The first matching word-timed result takes priority over line-only ly
   Music. The backend can be pinned from nexus settings.
 
 Local lyrics are read from `paths.lyricsDir` (default `~/Music/Lyrics`). Requests are
-debounced, results for a stale track are discarded,
-and answers are cached persistently by metadata so skipping back is instant.
+debounced and stale replies discarded. The 15 most recently used results stay in memory.
+Older lyrics remain in the on-disk cache. A fast TTML match skips the extra provider
+process. In Auto mode the C++ backend checks local files and restores preferences
+immediately, then waits up to 1.5 seconds for the main lookup before going online.
+Call `Lyrics.requestCandidates()` when opening a provider picker.
 
 The desktop overlay staggers the previous, current and upcoming lines as playback advances.
 For word timings, the `LyricsRenderer` component caches shaped glyphs and uses a shader to
@@ -268,7 +271,10 @@ tests/run_python_tests.sh # unittest discovery over tests/
 node tests/lyrics_logic.test.js
 ```
 
-The QML suites cover lyrics only. The Python suite covers the notes backend, lessons,
+After rebuilding the components plugin, run the native clock and visualizer checks with
+`QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$PWD/build/qml" /usr/lib/qt6/bin/qmltestrunner -input tests/native`.
+
+The standard QML suites cover lyrics only. The Python suite covers the notes backend, lessons,
 lyrics lookup/cache/metadata, the memory engine, assistant payload/context building, facts,
 calendar and voice typing; it draws on 24 `test_*.py` files. Nothing exercises
 `modules/tasks`, the lock, or the project menu. Run both suites after touching `services/`
