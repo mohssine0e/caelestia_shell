@@ -136,7 +136,7 @@ void Lyrics::setSelectedCandidate(const LyricCandidate& value) {
     setLoading(true);
 
     cancelInFlight();
-    const int reqId = newRequestId();
+    const int reqId = m_currentRequestId;
 
     if (b == LyricsBackend::LRCLIB || b == LyricsBackend::NetEase) {
         const QString cached = readCachedLrc(b, value.id());
@@ -259,7 +259,12 @@ void Lyrics::setTrack(const QString& artist, const QString& title, const QString
 
 
 void Lyrics::clearTrack() {
+    m_loadDebounce->stop();
     cancelInFlight();
+    if (m_selected.isValid()) {
+        m_selected = {};
+        emit selectedCandidateChanged();
+    }
     m_artist.clear();
     m_title.clear();
     m_album.clear();
@@ -279,6 +284,24 @@ void Lyrics::refresh() {
     scheduleLoad();
 }
 
+void Lyrics::requestCandidates() {
+    if (m_candidatesRequested || m_title.isEmpty() || m_loadDebounce->isActive())
+        return;
+    m_candidatesRequested = true;
+    searchLrclibCandidates(m_currentRequestId);
+    searchNetEaseCandidates(m_currentRequestId);
+}
+
+void Lyrics::setFallbackNeeded(bool needed) {
+    m_fallbackNeeded = needed;
+    if (!needed && m_fallbackActive) {
+        cancelInFlight();
+        setLoading(false);
+    } else if (needed && m_fallbackPending && !m_loadDebounce->isActive()) {
+        chainNext(LyricsBackend::Local, m_currentRequestId);
+    }
+}
+
 void Lyrics::setBackend(LyricsBackend value) {
     if (m_backend == value) {
         return;
@@ -288,6 +311,8 @@ void Lyrics::setBackend(LyricsBackend value) {
 }
 
 void Lyrics::setLoading(bool value) {
+    if (!value)
+        m_fallbackActive = false;
     if (m_loading == value) {
         return;
     }
@@ -356,11 +381,13 @@ void Lyrics::scheduleLoad() {
     m_loadDebounce->start();
 }
 
-int Lyrics::newRequestId() {
-    return ++m_currentRequestId;
-}
-
 void Lyrics::cancelInFlight() {
+    // abort() can emit finished synchronously. Invalidate replies before
+    // iterating so an aborted lookup cannot start another provider.
+    ++m_currentRequestId;
+    m_fallbackPending = false;
+    m_fallbackActive = false;
+    m_candidatesRequested = false;
     for (auto it = m_pendingReplies.begin(); it != m_pendingReplies.end(); ++it) {
         const auto& replies = it.value();
         for (const auto& ptr : replies) {
@@ -389,7 +416,7 @@ void Lyrics::doLoad() {
     }
 
     cancelInFlight();
-    const int reqId = newRequestId();
+    const int reqId = m_currentRequestId;
 
     setLoading(true);
     clearLines();
@@ -407,12 +434,9 @@ void Lyrics::doLoad() {
     }
     m_settingFromPrefs = false;
 
-    // Always populate online candidates for the picker, regardless of preferred backend
-    searchLrclibCandidates(reqId);
-    searchNetEaseCandidates(reqId);
-
     if (restored.isValid()) {
         // Honor saved selection for this track
+        m_selected = {};
         m_settingFromPrefs = true;
         setSelectedCandidate(restored);
         m_settingFromPrefs = false;
@@ -445,6 +469,15 @@ void Lyrics::chainNext(LyricsBackend justFailed, int reqId) {
     }
     switch (justFailed) {
     case LyricsBackend::Local:
+        // Always restore offsets and check local files. Only go online if
+        // the primary service cannot supply synchronized lyrics in time.
+        m_fallbackPending = !m_fallbackNeeded;
+        if (m_fallbackPending) {
+            setLoading(false);
+            return;
+        }
+        m_fallbackActive = true;
+        setLoading(true);
         tryLrclib(reqId);
         return;
     case LyricsBackend::LRCLIB:

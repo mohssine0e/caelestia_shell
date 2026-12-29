@@ -60,7 +60,14 @@ Singleton {
         root.getJson(url, serial, done);
     }
     property var fallbackToLrclib: function (serial) {
-        root.startLrclib(serial);
+        if (serial !== root.requestSerial || root.hasLyrics)
+            return;
+        if (richDelay.running)
+            root.startRichLookup(serial);
+        if (richProc.running)
+            lrclibDelay.restart();
+        else
+            root.startLrclib(serial);
     }
 
     readonly property bool loading: status === "loading"
@@ -68,9 +75,23 @@ Singleton {
     readonly property bool richTiming: hasLyrics && Logic.hasRichTiming(lines)
     readonly property string effectiveApiKey: apiKey.length > 0 ? apiKey : (Quickshell.env("BETTER_LYRICS_API_KEY") || "")
 
-    // Results are kept for the session so skipping back to a track does not refetch it. Only real
-    // answers are cached; misses and network errors are retried on the next play.
+    // Only successful results go into the in-memory LRU. Disk entries stay intact.
+    readonly property int cacheLimit: 15
     property var cache: ({})
+    property var _recentKeys: []
+
+    function remember(state: var): void {
+        if (!root.trackKey)
+            return;
+        const keys = root._recentKeys;
+        const index = keys.indexOf(root.trackKey);
+        if (index >= 0)
+            keys.splice(index, 1);
+        keys.push(root.trackKey);
+        root.cache[root.trackKey] = state;
+        if (keys.length > root.cacheLimit)
+            delete root.cache[keys.shift()];
+    }
     property var _pendingCacheRead: null
     property var _pendingCacheWrite: null
 
@@ -96,6 +117,8 @@ Singleton {
     }
 
     function launchPersistentCacheRead(request: var): void {
+        if (request.serial !== root.requestSerial)
+            return;
         persistentCacheRead.serial = request.serial;
         persistentCacheRead.raw = "";
         persistentCacheRead.payload = request.metadata;
@@ -107,6 +130,11 @@ Singleton {
     function persistTimingScale(): void {
         if (root.trackTitle.length === 0) return;
         root.timingScaleLocked = true;
+        const state = root.cache[root.trackKey];
+        if (state) {
+            state.timingScale = root.timingScale;
+            state.timingScaleLocked = true;
+        }
         const payload = Object.assign(root.cacheMetadata(), {
             timing_scale: root.timingScale,
             scale_locked: true
@@ -137,7 +165,7 @@ Singleton {
         updated[lang] = cleaned;
         root.translations = updated;
         const cached = Object.assign({}, root.cache[root.trackKey] || {}, { translations: updated });
-        root.cache[root.trackKey] = cached;
+        root.remember(cached);
         root.queuePersistentCacheWrite("put-translation", Object.assign(root.cacheMetadata(), {
             language: lang,
             lines: cleaned
@@ -163,14 +191,30 @@ Singleton {
 
     function startProviderLookup(serial: int): void {
         if (serial !== root.requestSerial) return;
-        root.startRichLookup(serial);
+        // Fast TTML hits and quick skips should not start a Python worker.
+        richDelay.restart();
         root.fetchTtml(serial, root.trackArtist, root.trackTitle, root.trackAlbum, root.trackDuration);
+    }
+
+    Timer {
+        id: richDelay
+        interval: 350
+        onTriggered: root.startRichLookup(root.requestSerial)
+    }
+
+    Timer {
+        id: lrclibDelay
+        interval: 900
+        onTriggered: root.startLrclib(root.requestSerial)
     }
 
     function startRichLookup(serial: int): void {
         if (root.aeriKey || root.richTiming || serial !== root.requestSerial)
             return;
+        richDelay.stop();
         if (richProc.running) {
+            if (richProc.serial === serial)
+                return;
             richProc.pendingSerial = serial;
             richProc.running = false;
             return;
@@ -223,11 +267,18 @@ Singleton {
                 Qt.callLater(() => root.startRichLookup(next));
                 return;
             }
-            if (exitCode !== 0 || serial !== root.requestSerial)
+            if (serial !== root.requestSerial)
                 return;
-            let result;
-            try { result = JSON.parse(richProc.raw); } catch (e) { return; }
-            root.acceptRich(serial, result);
+            if (exitCode === 0) {
+                let result;
+                try { result = JSON.parse(richProc.raw); } catch (e) { }
+                root.acceptRich(serial, result);
+            }
+            richProc.raw = "";
+            if (lrclibDelay.running) {
+                lrclibDelay.stop();
+                root.startLrclib(serial);
+            }
         }
     }
 
@@ -292,9 +343,7 @@ Singleton {
                     timingScaleLocked: root.timingScaleLocked,
                     translations: root.translations
                 });
-                const cached = root.cache;
-                cached[root.trackKey] = state;
-                root.cache = cached;
+                root.remember(state);
                 root.applyState(state);
                 root.error = "";
                 root.startRichLookup(serial);
@@ -359,8 +408,8 @@ Singleton {
             return;
 
         // Anything still running belongs to the previous track.
-        root.cancelRequests();
         root.requestSerial += 1;
+        root.cancelRequests();
 
         root.trackArtist = a;
         root.trackTitle = t;
@@ -372,12 +421,15 @@ Singleton {
         root.translations = ({});
 
         const cached = root.cache[key];
-        if (cached && (root.aeriArtwork === null || cached.aeri_key)) {
+        if (cached) {
+            root.remember(cached);
             root.aeriKey = cached.aeri_key || "";
             root.timingScale = Number(cached.timingScale) > 0 ? Number(cached.timingScale) : 1.0;
             root.timingScaleLocked = cached.timingScaleLocked === true;
             root.translations = root.unpackTranslations(cached.translations || {});
             root.applyState(cached);
+            if (root.aeriArtwork !== null && !root.aeriKey)
+                aeriRetry.restart();
             return;
         }
         root.timingScale = 1.0;
@@ -397,8 +449,8 @@ Singleton {
     }
 
     function clearTrack(): void {
-        root.cancelRequests();
         root.requestSerial += 1;
+        root.cancelRequests();
         root.trackKey = "";
         root.trackArtist = "";
         root.trackTitle = "";
@@ -421,6 +473,12 @@ Singleton {
 
     function cancelRequests(): void {
         aeriRetry.stop();
+        root.cancelProviders();
+    }
+
+    function cancelProviders(): void {
+        richDelay.stop();
+        lrclibDelay.stop();
         richProc.pendingSerial = -1;
         if (richProc.running)
             richProc.running = false;
@@ -486,7 +544,7 @@ Singleton {
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return;
-            if (serial !== root.requestSerial) {
+            if (serial !== root.requestSerial || root.richTiming) {
                 finish("stale", null);
                 return;
             }
@@ -593,9 +651,9 @@ Singleton {
         root.applyState(savedState);
         root.error = state.status === "none" ? (state.reason || "No lyrics found") : "";
         if (state.status === "synced" || state.status === "plain" || state.status === "instrumental") {
-            const cached = root.cache;
-            cached[root.trackKey] = savedState;
-            root.cache = cached;
+            root.remember(savedState);
+            if (root.richTiming)
+                root.cancelProviders();
             const payload = Object.assign(root.cacheMetadata(), {
                 state: savedState,
                 timing_scale: root.timingScale,
@@ -607,7 +665,7 @@ Singleton {
     }
 
     function startLrclib(serial: int): void {
-        if (serial !== root.requestSerial)
+        if (serial !== root.requestSerial || root.hasLyrics)
             return;
         if (root.trackTitle.length === 0) {
             root.finish(serial, {
@@ -616,15 +674,17 @@ Singleton {
             });
             return;
         }
-        lrclibProc.raw = "";
-        lrclibProc.serial = serial;
-        lrclibProc.command = ["python3", Quickshell.shellPath("scripts/lrclib_lyrics.py"), "--artist", root.trackArtist, "--title", root.trackTitle, "--album", root.trackAlbum, "--duration", String(root.trackDuration)];
         if (lrclibProc.running) {
+            if (lrclibProc.serial === serial)
+                return;
             // An older run is still exiting; start this one when it has.
             lrclibProc.pendingSerial = serial;
             lrclibProc.running = false;
             return;
         }
+        lrclibProc.raw = "";
+        lrclibProc.serial = serial;
+        lrclibProc.command = ["python3", Quickshell.shellPath("scripts/lrclib_lyrics.py"), "--artist", root.trackArtist, "--title", root.trackTitle, "--album", root.trackAlbum, "--duration", String(root.trackDuration)];
         lrclibProc.running = true;
     }
 
@@ -647,13 +707,7 @@ Singleton {
             if (lrclibProc.pendingSerial >= 0) {
                 const next = lrclibProc.pendingSerial;
                 lrclibProc.pendingSerial = -1;
-                if (next === root.requestSerial) {
-                    lrclibProc.serial = next;
-                    Qt.callLater(() => {
-                        if (lrclibProc.serial === root.requestSerial && !lrclibProc.running)
-                            lrclibProc.running = true;
-                    });
-                }
+                Qt.callLater(() => root.startLrclib(next));
                 return;
             }
 

@@ -74,7 +74,8 @@ Singleton {
     // [{ time, text }] for the chosen provider; "" text marks an instrumental gap.
     readonly property var originalLines: {
         if (root.provider === "better")
-            return Logic.scaleLines(BetterLyrics.lines, BetterLyrics.timingScale);
+            return BetterLyrics.timingScale === 1 ? BetterLyrics.lines
+                : Logic.scaleLines(BetterLyrics.lines, BetterLyrics.timingScale);
         if (root.provider === "shell") {
             const texts = Lyrics.lyrics;
             const out = [];
@@ -85,7 +86,7 @@ Singleton {
                     "text": text
                 });
             }
-            return Logic.scaleLines(out, BetterLyrics.timingScale);
+            return BetterLyrics.timingScale === 1 ? out : Logic.scaleLines(out, BetterLyrics.timingScale);
         }
         return [];
     }
@@ -326,6 +327,7 @@ Singleton {
         const title = p ? String(p.trackTitle ?? "") : "";
         if (!p || title.length === 0) {
             if (root.syncedKey !== "") {
+                fallbackDelay.stop();
                 root._cancelTranslation();
                 root.translationError = "";
                 root.syncedKey = "";
@@ -344,11 +346,38 @@ Singleton {
         root._cancelTranslation();
         root.translationError = "";
         root.syncedKey = key;
-        BetterLyrics.setTrack(artist, title, album, duration);
+        fallbackDelay.stop();
         // The C++ service debounces loading; clear its old lines now so a new track cannot
         // briefly display the previous song while its metadata already says the new title.
         Lyrics.clearTrack();
+        if (typeof Lyrics.setFallbackNeeded === "function")
+            Lyrics.setFallbackNeeded(false);
         Lyrics.setTrack(artist, title, album, duration);
+        BetterLyrics.setTrack(artist, title, album, duration);
+        root.updateFallback();
+    }
+
+    // Older plugins keep their original lookup behavior.
+    function updateFallback(): void {
+        if (!root.syncedKey || typeof Lyrics.setFallbackNeeded !== "function")
+            return;
+        if (BetterLyrics.loading) {
+            fallbackDelay.restart();
+            return;
+        }
+        fallbackDelay.stop();
+        Lyrics.setFallbackNeeded(!BetterLyrics.hasLyrics && BetterLyrics.status !== "instrumental");
+    }
+
+    Timer {
+        id: fallbackDelay
+        interval: 1500
+        onTriggered: Lyrics.setFallbackNeeded(true)
+    }
+
+    Connections {
+        target: BetterLyrics
+        function onStatusChanged() { root.updateFallback(); }
     }
 
     // Metadata often arrives field by field (title, then artist, then length); wait a moment so

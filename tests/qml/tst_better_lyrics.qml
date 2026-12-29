@@ -180,6 +180,65 @@ TestCase {
         verify(svc.richTiming);
     }
 
+    function test_boundedCacheKeepsRecentlyPlayedTracks() {
+        for (let i = 0; i < 15; i++) {
+            svc.setTrack("Artist", "Song " + i, "", 120);
+            svc.finish(svc.requestSerial, syncedState("test"));
+        }
+        svc.setTrack("Artist", "Song 0", "", 120);
+        const recent = svc.trackKey;
+        svc.timingScale = 1.15;
+        svc.persistTimingScale();
+        svc.setTrack("Artist", "Song 15", "", 120);
+        svc.finish(svc.requestSerial, syncedState("test"));
+        compare(Object.keys(svc.cache).length, 15);
+        verify(svc.cache[recent] !== undefined);
+        verify(svc.cache[svc.makeKey("Artist", "Song 1", "", 120)] === undefined);
+        svc.setTrack("Artist", "Song 0", "", 120);
+        compare(svc.timingScale, 1.15);
+        verify(svc.timingScaleLocked);
+    }
+
+    function test_fastRichResultSkipsExtraWorkers() {
+        svc.fetchJson = function (url, serial, done) {
+            done(null, JSON.stringify({ttml: '<p begin="1s" end="3s"><span begin="1s" end="3s">test</span></p>'}));
+        };
+        svc.setTrack("Artist", "Song", "", 120);
+        svc.startProviderLookup(svc.requestSerial);
+        verify(svc.richTiming);
+        verify(!svc.data.some(child => child.interval === 350 && child.running));
+        verify(!svc.data.some(child => child.command?.[1]?.endsWith("rich_lyrics.py") && child.running));
+    }
+
+    function test_workerFailureStartsFallbackWithoutWaiting() {
+        svc.fetchJson = function (url, serial, done) { done("HTTP 401", null); };
+        svc.setTrack("Artist", "Song", "", 120);
+        svc.startProviderLookup(svc.requestSerial);
+        const worker = svc.data.find(child => child.command?.[1]?.endsWith("rich_lyrics.py"));
+        worker.running = false;
+        worker.exited(1);
+        const fallback = svc.data.find(child => child.command?.[1]?.endsWith("lrclib_lyrics.py"));
+        verify(fallback.running);
+        verify(!svc.data.some(child => child.interval === 900 && child.running));
+        svc.startLrclib(svc.requestSerial);
+        compare(fallback.pendingSerial, -1);
+    }
+
+    function test_richWorkerCancelsDeferredLrclib() {
+        svc.fetchJson = function (url, serial, done) { done("HTTP 401", null); };
+        svc.setTrack("Artist", "Song", "", 120);
+        svc.startProviderLookup(svc.requestSerial);
+        const worker = svc.data.find(child => child.command?.[1]?.endsWith("rich_lyrics.py"));
+        const delay = svc.data.find(child => child.interval === 900);
+        verify(worker.running && delay.running);
+        worker.raw = JSON.stringify({ format: "yrc", text: "[1000,1200](1000,200,0)te(1200,1000,0)st" });
+        worker.running = false;
+        worker.exited(0);
+        verify(svc.richTiming);
+        verify(!delay.running);
+        verify(!svc.data.some(child => child.command?.[1]?.endsWith("lrclib_lyrics.py") && child.running));
+    }
+
     function test_cachedTrackIsRestored() {
         svc.setTrack("Artist", "Song", "", 200);
         svc.finish(svc.requestSerial, syncedState("hello"));

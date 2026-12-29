@@ -60,6 +60,8 @@ public:
         const QString& artist, const QString& title, const QString& album = {}, qreal duration = 0.0);
     Q_INVOKABLE void clearTrack();
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void requestCandidates();
+    Q_INVOKABLE void setFallbackNeeded(bool needed);
 
 signals:
     void lyricsChanged();
@@ -83,7 +85,6 @@ private:
     void scheduleLoad();
     void doLoad();
     void cancelInFlight();
-    int newRequestId();
 
     void tryLocal(int reqId);
     void tryLrclib(int reqId);
@@ -145,6 +146,10 @@ private:
     QJsonObject m_lyricsMap;
     bool m_lyricsMapLoaded = false;
     bool m_settingFromPrefs = false;
+    bool m_fallbackNeeded = true;
+    bool m_fallbackPending = false;
+    bool m_fallbackActive = false;
+    bool m_candidatesRequested = false;
 };
 
 } // namespace caelestia::shell::services
